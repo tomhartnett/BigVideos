@@ -1,0 +1,20 @@
+{
+  "default-configuration": "Release",
+  "configurations": [
+    "Debug",
+    "Release",
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base",
+    ],
+  },
+  "files": [
+  ],
+  "build-settings": {
+    "DEVELOPMENT_TEAM": "25V97QMNV5",
+  },
+  "products-group": null,
+  "last-upgrade": "27.2",
+}
