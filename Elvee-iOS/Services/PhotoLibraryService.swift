@@ -84,14 +84,50 @@ final class PhotoLibraryService {
         PhotoKit.albumTitles(containing: item.asset)
     }
 
-    func createAlbum(named title: String, adding items: [VideoItem]) async throws {
+    /// Creates an album containing the videos and returns it.
+    @discardableResult
+    func createAlbum(named title: String, adding items: [VideoItem]) async throws -> AlbumInfo {
         try ensureAccess()
-        try await PhotoKit.createAlbum(named: title, assetIDs: items.map(\.id))
+        let id = try await PhotoKit.createAlbum(named: title, assetIDs: items.map(\.id))
+        let album = AlbumInfo(id: id, title: title.trimmingCharacters(in: .whitespacesAndNewlines), assetCount: items.count)
+        rememberLastAlbum(album)
+        return album
     }
 
     func add(_ items: [VideoItem], to album: AlbumInfo) async throws {
         try ensureAccess()
         try await PhotoKit.add(assetIDs: items.map(\.id), toAlbumID: album.id)
+        rememberLastAlbum(album)
+    }
+
+    // MARK: Last-used album
+
+    private static let lastAlbumKey = "lastAlbum"
+
+    /// The album videos were most recently added to, saved between launches.
+    /// May refer to an album that has since been deleted; see `resolveLastAlbum(in:)`.
+    private(set) var lastAlbum: AlbumInfo? = {
+        guard let data = UserDefaults.standard.data(forKey: lastAlbumKey) else { return nil }
+        return try? JSONDecoder().decode(AlbumInfo.self, from: data)
+    }()
+
+    /// The last-used album as it is now (current title and count), or `nil`
+    /// if it no longer exists.
+    func resolveLastAlbum(in albums: [AlbumInfo]) -> AlbumInfo? {
+        guard let lastAlbum else { return nil }
+        return albums.first { $0.id == lastAlbum.id }
+    }
+
+    /// Increases each time videos are added to an album, so screens can tell
+    /// that an add happened even when it was to the same album as before.
+    private(set) var albumAddCount = 0
+
+    private func rememberLastAlbum(_ album: AlbumInfo) {
+        lastAlbum = album
+        albumAddCount += 1
+        if let data = try? JSONEncoder().encode(album) {
+            UserDefaults.standard.set(data, forKey: Self.lastAlbumKey)
+        }
     }
 
     // MARK: Deletion
@@ -241,14 +277,24 @@ nonisolated enum PhotoKit {
         return titles.sorted()
     }
 
-    static func createAlbum(named title: String, assetIDs: [String]) async throws {
+    /// Creates an album with the assets and returns its local identifier.
+    static func createAlbum(named title: String, assetIDs: [String]) async throws -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw PhotoLibraryError.emptyAlbumName }
+        let createdID = CreatedID()
         try await PHPhotoLibrary.shared().performChanges {
             let assets = PHAsset.fetchAssets(withLocalIdentifiers: assetIDs, options: nil)
             let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: trimmed)
             request.addAssets(assets)
+            createdID.value = request.placeholderForCreatedAssetCollection.localIdentifier
         }
+        return createdID.value
+    }
+
+    /// Carries the new album's identifier out of the change block, which
+    /// PhotoKit runs on its own queue before `performChanges` returns.
+    private final class CreatedID: @unchecked Sendable {
+        var value = ""
     }
 
     static func add(assetIDs: [String], toAlbumID albumID: String) async throws {

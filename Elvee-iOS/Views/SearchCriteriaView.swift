@@ -20,6 +20,8 @@ struct SearchCriteriaView: View {
     @State private var outcome: SearchOutcome?
     @State private var errorMessage: String?
     @State private var albums: [AlbumInfo] = []
+    /// The `albumAddCount` already applied to Skip Videos In.
+    @State private var handledAlbumAddCount = 0
 
     var body: some View {
         Form {
@@ -48,7 +50,9 @@ struct SearchCriteriaView: View {
                 Picker(selection: $criteria.excludedAlbum) {
                     Text("No Album").tag(AlbumInfo?.none)
                     ForEach(albums) { album in
-                        LabeledContent(album.title, value: album.assetCount.formatted())
+                        // Plain text: the row shows the selected option's view as
+                        // its value, and a LabeledContent there crowds the label.
+                        Text(album.title)
                             .tag(Optional(album))
                     }
                 } label: {
@@ -61,14 +65,19 @@ struct SearchCriteriaView: View {
                 if let message = criteria.validationMessage {
                     Text(message).foregroundStyle(.red)
                 } else {
-                    Text("Skip Videos In leaves out videos already in that album, such as one you've been adding results to.")
+                    Text("Skip Videos In leaves out videos already in that album. It switches to the album you last added videos to, so repeat searches only show new videos.")
                 }
             }
 
             Section {
                 Button(action: startSearch) {
-                    Label("Search", systemImage: "magnifyingglass")
-                        .frame(maxWidth: .infinity)
+                    // Not a Label: inside a Form, Label icons are tinted with the
+                    // accent color, which hides them against the prominent button.
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                        Text("Search")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -138,6 +147,15 @@ struct SearchCriteriaView: View {
     /// by adding results to a new album.
     private func reloadAlbums() {
         albums = library.fetchAlbums()
+        if library.albumAddCount != handledAlbumAddCount {
+            // Videos were just added to an album: skip that album from now on,
+            // until the user chooses otherwise.
+            handledAlbumAddCount = library.albumAddCount
+            if let lastAlbum = library.resolveLastAlbum(in: albums) {
+                criteria.excludedAlbum = lastAlbum
+                return
+            }
+        }
         if let excluded = criteria.excludedAlbum {
             // Pick up a renamed album, or clear the choice if it was deleted.
             criteria.excludedAlbum = albums.first { $0.id == excluded.id }

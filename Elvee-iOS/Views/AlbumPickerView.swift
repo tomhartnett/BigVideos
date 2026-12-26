@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Adds videos to a new or existing album in the Photos app.
+/// Adds videos to an album in the Photos app. Opens with the album last used,
+/// so repeated searches can keep adding to the same album with one tap.
 struct AlbumPickerView: View {
     let items: [VideoItem]
     /// Called with the album's title after the videos are added.
@@ -9,52 +10,56 @@ struct AlbumPickerView: View {
     @Environment(PhotoLibraryService.self) private var library
     @Environment(\.dismiss) private var dismiss
 
-    @State private var newAlbumName = "Large Videos"
     @State private var albums: [AlbumInfo] = []
+    @State private var destination: AlbumInfo?
     @State private var hasLoaded = false
     @State private var isWorking = false
     @State private var errorMessage: String?
-    @FocusState private var nameFieldFocused: Bool
 
-    private var videoCount: String { items.count == 1 ? "1 video" : "\(items.count) videos" }
+    private var videoCount: String { items.count == 1 ? "1 Video" : "\(items.count) Videos" }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Album Name", text: $newAlbumName)
-                        .focused($nameFieldFocused)
-                        .submitLabel(.done)
-                        .onSubmit(createAlbum)
-                    Button("Create Album and Add \(videoCount)", action: createAlbum)
-                        .disabled(newAlbumName.trimmingCharacters(in: .whitespaces).isEmpty || isWorking)
-                } header: {
-                    Text("New Album")
-                }
-
-                Section {
-                    if !hasLoaded {
-                        ProgressView()
-                    } else if albums.isEmpty {
-                        Text(library.isLimited
-                             ? "With limited access, Big Video Search can only see albums it created."
-                             : "You don't have any albums yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(albums) { album in
-                            Button {
-                                add(to: album)
+                    NavigationLink {
+                        AlbumListView(albums: albums, selection: $destination, videoCount: videoCount, onCreate: createAlbum)
+                    } label: {
+                        if let destination {
+                            LabeledContent {
+                                Text(destination.assetCount.formatted())
                             } label: {
-                                LabeledContent(album.title, value: album.assetCount.formatted())
+                                Label(destination.title, systemImage: "rectangle.stack")
                             }
-                            .tint(.primary)
-                            .disabled(isWorking)
+                        } else if hasLoaded {
+                            Label("Choose an Album", systemImage: "rectangle.stack.badge.plus")
+                                .foregroundStyle(.tint)
+                        } else {
+                            ProgressView()
                         }
                     }
                 } header: {
-                    Text("Existing Albums")
+                    Text("Album")
                 } footer: {
-                    Text("Videos stay in your library; adding them to an album just groups them so they're easy to find in Photos.")
+                    if destination != nil, destination?.id == library.lastAlbum?.id {
+                        Text("The album you used last time. Tap to choose a different album or create a new one.")
+                    } else {
+                        Text("Videos stay in your library; adding them to an album just groups them so they're easy to find in Photos.")
+                    }
+                }
+
+                Section {
+                    Button {
+                        if let destination { add(to: destination) }
+                    } label: {
+                        Text(destination.map { "Add \(videoCount) to \u{201C}\($0.title)\u{201D}" } ?? "Add \(videoCount)")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(destination == nil || isWorking)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
             }
             .navigationTitle("Add \(videoCount)")
@@ -64,11 +69,13 @@ struct AlbumPickerView: View {
                     Button("Cancel") { dismiss() }
                 }
             }
-            .overlay {
-                if isWorking { ProgressView().controlSize(.large) }
-            }
             .task {
+                // This runs again each time the user comes back from Choose Album
+                // (pushing a screen counts as this one disappearing). Only pick
+                // the default once, so it doesn't replace the user's choice.
+                guard !hasLoaded else { return }
                 albums = library.fetchAlbums()
+                destination = library.resolveLastAlbum(in: albums)
                 hasLoaded = true
             }
             .alert("Couldn't Add Videos", isPresented: Binding(
@@ -80,21 +87,28 @@ struct AlbumPickerView: View {
                 Text(errorMessage ?? "")
             }
         }
+        .overlay {
+            if isWorking {
+                ZStack {
+                    Color.black.opacity(0.1).ignoresSafeArea()
+                    ProgressView().controlSize(.large)
+                }
+            }
+        }
         .interactiveDismissDisabled(isWorking)
-    }
-
-    private func createAlbum() {
-        let title = newAlbumName.trimmingCharacters(in: .whitespacesAndNewlines)
-        perform(title: title) { try await library.createAlbum(named: title, adding: items) }
     }
 
     private func add(to album: AlbumInfo) {
         perform(title: album.title) { try await library.add(items, to: album) }
     }
 
+    private func createAlbum(named name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        perform(title: title) { try await library.createAlbum(named: title, adding: items) }
+    }
+
     private func perform(title: String, _ operation: @escaping () async throws -> Void) {
         guard !isWorking else { return }
-        nameFieldFocused = false
         isWorking = true
         Task {
             defer { isWorking = false }
@@ -106,5 +120,114 @@ struct AlbumPickerView: View {
                 errorMessage = PhotoLibraryError.message(for: error)
             }
         }
+    }
+}
+
+/// Lists existing albums to choose from, with an option to create a new one.
+private struct AlbumListView: View {
+    let albums: [AlbumInfo]
+    @Binding var selection: AlbumInfo?
+    let videoCount: String
+    let onCreate: (String) -> Void
+
+    @Environment(PhotoLibraryService.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var filteredAlbums: [AlbumInfo] {
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return albums }
+        return albums.filter { $0.title.localizedStandardContains(query) }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    NewAlbumView(videoCount: videoCount, onCreate: onCreate)
+                } label: {
+                    Label("New Album…", systemImage: "plus")
+                }
+            }
+
+            Section {
+                if albums.isEmpty {
+                    Text(library.isLimited
+                         ? "With limited access, Big Video Search can only see albums it created."
+                         : "You don't have any albums yet.")
+                        .foregroundStyle(.secondary)
+                } else if filteredAlbums.isEmpty {
+                    Text("No albums match \u{201C}\(searchText)\u{201D}.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(filteredAlbums) { album in
+                        Button {
+                            selection = album
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(album.title)
+                                Spacer()
+                                Text(album.assetCount.formatted())
+                                    .foregroundStyle(.secondary)
+                                if selection?.id == album.id {
+                                    Image(systemName: "checkmark")
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        .tint(.primary)
+                    }
+                }
+            } header: {
+                Text("Existing Albums")
+            }
+        }
+        .navigationTitle("Choose Album")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "Search Albums")
+    }
+}
+
+/// Names a new album, then creates it with the videos in one step.
+private struct NewAlbumView: View {
+    let videoCount: String
+    let onCreate: (String) -> Void
+
+    @State private var name = "Large Videos"
+    @FocusState private var isFocused: Bool
+
+    private var canCreate: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("Album Name", text: $name)
+                    .focused($isFocused)
+                    .submitLabel(.done)
+                    .onSubmit { if canCreate { onCreate(name) } }
+            } header: {
+                Text("Album Name")
+            }
+
+            Section {
+                Button {
+                    isFocused = false
+                    onCreate(name)
+                } label: {
+                    Text("Create Album and Add \(videoCount)")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!canCreate)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+        }
+        .navigationTitle("New Album")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { isFocused = true }
     }
 }
