@@ -176,6 +176,8 @@ nonisolated enum PhotoLibraryError: LocalizedError {
                 return PhotoLibraryError.accessDenied.errorDescription!
             case .userCancelled:
                 return "The action was cancelled."
+            case .changeNotSupported:
+                return "Some of these videos can't be changed. Videos in shared albums that someone else owns can't be added to your albums or deleted."
             case .networkAccessRequired, .networkError:
                 return "Some videos are stored in iCloud and couldn't be downloaded. Check your connection and try again."
             default:
@@ -197,7 +199,9 @@ nonisolated enum PhotoKit {
         let excludedIDs = try criteria.excludedAlbum.map { try assetIDs(inAlbumWithID: $0.id) } ?? []
 
         let options = PHFetchOptions()
-        options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
+        options.includeAssetSourceTypes = criteria.includesSharedAlbums
+            ? [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
+            : [.typeUserLibrary, .typeiTunesSynced]
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         if let cutoff {
             options.predicate = NSPredicate(format: "creationDate >= %@", cutoff as NSDate)

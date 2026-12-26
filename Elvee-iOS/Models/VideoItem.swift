@@ -14,6 +14,12 @@ nonisolated struct VideoItem: Identifiable, Hashable, @unchecked Sendable {
     var pixelSize: String { "\(asset.pixelWidth) × \(asset.pixelHeight)" }
     var isFavorite: Bool { asset.isFavorite }
 
+    /// In a shared album someone else owns. These can be watched, but can't be
+    /// added to the user's albums or deleted (PhotoKit fails with error 3300).
+    var isInSharedAlbum: Bool { asset.sourceType.contains(.typeCloudShared) }
+
+    static let sharedAlbumExplanation = "This video is in a shared album that someone else owns. You can watch it, but you can't add it to your albums or delete it. To stop seeing it, unsubscribe from the shared album in Photos, or ask its owner to remove it."
+
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
     }

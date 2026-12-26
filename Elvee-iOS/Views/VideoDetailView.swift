@@ -55,6 +55,19 @@ struct VideoDetailView: View {
                 Text("Location in Photos")
             }
 
+            if item.isInSharedAlbum {
+                Section {
+                    Label {
+                        Text(VideoItem.sharedAlbumExplanation)
+                    } icon: {
+                        Image(systemName: "person.2.fill").foregroundStyle(.orange)
+                    }
+                    .font(.subheadline)
+                } header: {
+                    Text("Shared Album")
+                }
+            }
+
             Section {
                 Button("Open Photos", systemImage: "photo.on.rectangle") {
                     library.openPhotosApp()
@@ -62,9 +75,11 @@ struct VideoDetailView: View {
                 Button("Add to Album…", systemImage: "rectangle.stack.badge.plus") {
                     showingAlbumPicker = true
                 }
+                .disabled(item.isInSharedAlbum)
                 Button("Delete Video", systemImage: "trash", role: .destructive) {
                     Task { await delete() }
                 }
+                .disabled(item.isInSharedAlbum)
             } footer: {
                 Text("iOS doesn't let apps open Photos at a specific video. To find it quickly, add it to an album, then open that album in Photos. Deleted videos stay in Recently Deleted for 30 days.")
             }

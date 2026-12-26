@@ -5,13 +5,14 @@ import SwiftUI
 struct RootView: View {
     @Environment(PhotoLibraryService.self) private var library
     @Environment(\.scenePhase) private var scenePhase
+    @State private var path = NavigationPath()
 
     var body: some View {
         Group {
             switch library.authorizationStatus {
             case .authorized, .limited:
-                NavigationStack {
-                    SearchCriteriaView()
+                NavigationStack(path: $path) {
+                    SearchCriteriaView(path: $path)
                 }
             case .notDetermined:
                 PermissionView(kind: .request)

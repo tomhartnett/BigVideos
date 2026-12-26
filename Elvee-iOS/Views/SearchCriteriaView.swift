@@ -11,13 +11,16 @@ struct SearchOutcome: Identifiable, Hashable {
 }
 
 struct SearchCriteriaView: View {
+    /// The navigation stack's path. Results are pushed onto it as values, the
+    /// same way results push videos: mixing that with a state-driven
+    /// destination made SwiftUI push the results screen twice.
+    @Binding var path: NavigationPath
     @Environment(PhotoLibraryService.self) private var library
 
     @State private var criteria = SearchCriteria.loadSaved()
     @State private var isSearching = false
     @State private var progress = 0.0
     @State private var searchTask: Task<Void, Never>?
-    @State private var outcome: SearchOutcome?
     @State private var errorMessage: String?
     @State private var albums: [AlbumInfo] = []
     /// The `albumAddCount` already applied to Skip Videos In.
@@ -47,6 +50,15 @@ struct SearchCriteriaView: View {
                 } label: {
                     criteriaRow("Date", value: criteria.dateSummary, systemImage: "calendar")
                 }
+            } header: {
+                Text("Search For")
+            } footer: {
+                if let message = criteria.validationMessage {
+                    Text(message).foregroundStyle(.red)
+                }
+            }
+
+            Section {
                 Picker(selection: $criteria.excludedAlbum) {
                     Text("No Album").tag(AlbumInfo?.none)
                     ForEach(albums) { album in
@@ -59,14 +71,16 @@ struct SearchCriteriaView: View {
                     Label("Skip Videos In", systemImage: "rectangle.stack.badge.minus")
                 }
                 .pickerStyle(.navigationLink)
-            } header: {
-                Text("Search For")
             } footer: {
-                if let message = criteria.validationMessage {
-                    Text(message).foregroundStyle(.red)
-                } else {
-                    Text("Skip Videos In leaves out videos already in that album. It switches to the album you last added videos to, so repeat searches only show new videos.")
+                Text("Leaves out videos already in this album. It switches to the album you last added videos to, so repeat searches only show new videos.")
+            }
+
+            Section {
+                Toggle(isOn: $criteria.includesSharedAlbums) {
+                    Label("Include Shared Albums", systemImage: "person.2")
                 }
+            } footer: {
+                Text("Includes videos from shared albums other people own. You can watch them, but you can't add them to your albums or delete them.")
             }
 
             Section {
@@ -96,7 +110,7 @@ struct SearchCriteriaView: View {
         .overlay {
             if isSearching { progressOverlay }
         }
-        .navigationDestination(item: $outcome) { outcome in
+        .navigationDestination(for: SearchOutcome.self) { outcome in
             SearchResultsView(criteria: outcome.criteria, items: outcome.items)
         }
         .alert("Search Failed", isPresented: Binding(
@@ -170,7 +184,7 @@ struct SearchCriteriaView: View {
             defer { isSearching = false }
             do {
                 let items = try await library.search(criteria) { progress = $0 }
-                outcome = SearchOutcome(criteria: criteria, items: ResultSort.largestFirst.sorted(items))
+                path.append(SearchOutcome(criteria: criteria, items: ResultSort.largestFirst.sorted(items)))
             } catch is CancellationError {
                 // The user cancelled; stay on this screen.
             } catch {

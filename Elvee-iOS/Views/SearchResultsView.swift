@@ -21,6 +21,9 @@ struct SearchResultsView: View {
 
     private var sortedItems: [VideoItem] { sort.sorted(items) }
     private var selectedItems: [VideoItem] { sortedItems.filter { selection.contains($0.id) } }
+    /// Videos that can be added to albums or deleted (not from shared albums).
+    private var changeableItems: [VideoItem] { sortedItems.filter { !$0.isInSharedAlbum } }
+    private var allChangeableSelected: Bool { !changeableItems.isEmpty && selection.count == changeableItems.count }
     private var isSelecting: Bool { editMode.isEditing }
 
     var body: some View {
@@ -78,6 +81,7 @@ struct SearchResultsView: View {
                     NavigationLink(value: item) {
                         VideoRowView(item: item)
                     }
+                    .selectionDisabled(item.isInSharedAlbum)
                 }
             } header: {
                 Text(summary)
@@ -94,7 +98,8 @@ struct SearchResultsView: View {
                 fromByteCount: selectedItems.reduce(0) { $0 + $1.fileSize }, countStyle: .file)
             return "\(selection.count) of \(count) selected · \(selectedTotal)"
         }
-        return "\(count) · \(total)"
+        let shared = items.count - changeableItems.count
+        return shared > 0 ? "\(count) · \(total) · \(shared) in shared albums" : "\(count) · \(total)"
     }
 
     @ToolbarContentBuilder
@@ -120,13 +125,14 @@ struct SearchResultsView: View {
 
             ToolbarItemGroup(placement: .bottomBar) {
                 if isSelecting {
-                    Button(selection.count == items.count ? "Deselect All" : "Select All") {
-                        if selection.count == items.count {
+                    Button(allChangeableSelected ? "Deselect All" : "Select All") {
+                        if allChangeableSelected {
                             selection.removeAll()
                         } else {
-                            selection = Set(items.map(\.id))
+                            selection = Set(changeableItems.map(\.id))
                         }
                     }
+                    .disabled(changeableItems.isEmpty)
                     Spacer()
                     Button("Add to Album", systemImage: "rectangle.stack.badge.plus") {
                         albumTarget = AlbumTarget(items: selectedItems)
@@ -142,11 +148,12 @@ struct SearchResultsView: View {
                     }
                     Spacer()
                     Button {
-                        albumTarget = AlbumTarget(items: sortedItems)
+                        albumTarget = AlbumTarget(items: changeableItems)
                     } label: {
                         Label("Add All to Album", systemImage: "rectangle.stack.badge.plus")
                             .labelStyle(.titleAndIcon)
                     }
+                    .disabled(changeableItems.isEmpty)
                 }
             }
         }

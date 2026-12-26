@@ -60,6 +60,10 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
     /// Videos already in this album are left out of the results.
     var excludedAlbum: AlbumInfo?
 
+    /// Include videos from shared albums owned by other people. They can't be
+    /// added to albums or deleted, so they're off by default.
+    var includesSharedAlbums = false
+
     var minimumBytes: Int64 {
         Int64((max(minimumSize, 0) * Double(minimumUnit.bytes)).rounded())
     }
@@ -120,6 +124,9 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
         if dateRange != .anyDate {
             text += ", from the \(dateSummary.lowercased())"
         }
+        if includesSharedAlbums {
+            text += ", including shared albums"
+        }
         if let excludedAlbum {
             text += ", not in \u{201C}\(excludedAlbum.title)\u{201D}"
         }
@@ -148,5 +155,29 @@ extension SearchCriteria {
     func save(to defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
+    }
+}
+
+extension SearchCriteria {
+    /// Decodes each setting on its own, keeping the default for any that is
+    /// missing or unreadable, so adding or changing a setting in a later version
+    /// doesn't throw away the user's other saved settings.
+    nonisolated init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+            (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        let defaults = SearchCriteria()
+        self.init()
+        minimumSize = value(.minimumSize, defaults.minimumSize)
+        minimumUnit = value(.minimumUnit, defaults.minimumUnit)
+        usesMaximumSize = value(.usesMaximumSize, defaults.usesMaximumSize)
+        maximumSize = value(.maximumSize, defaults.maximumSize)
+        maximumUnit = value(.maximumUnit, defaults.maximumUnit)
+        dateRange = value(.dateRange, defaults.dateRange)
+        customAmount = value(.customAmount, defaults.customAmount)
+        customUnit = value(.customUnit, defaults.customUnit)
+        excludedAlbum = (try? container.decodeIfPresent(AlbumInfo.self, forKey: .excludedAlbum)) ?? nil
+        includesSharedAlbums = value(.includesSharedAlbums, defaults.includesSharedAlbums)
     }
 }
