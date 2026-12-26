@@ -1,0 +1,54 @@
+import Foundation
+import Photos
+
+/// A video in the photo library that matched a search, with its storage size.
+nonisolated struct VideoItem: Identifiable, Hashable, @unchecked Sendable {
+    let asset: PHAsset
+    /// Total bytes used by the video's resources (original plus any edited version).
+    let fileSize: Int64
+    let filename: String
+
+    var id: String { asset.localIdentifier }
+    var creationDate: Date? { asset.creationDate }
+    var duration: TimeInterval { asset.duration }
+    var pixelSize: String { "\(asset.pixelWidth) × \(asset.pixelHeight)" }
+    var isFavorite: Bool { asset.isFavorite }
+
+    var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
+    }
+
+    var formattedDuration: String {
+        Duration.seconds(duration).formatted(.time(pattern: duration >= 3600 ? .hourMinuteSecond : .minuteSecond))
+    }
+
+    static func == (lhs: VideoItem, rhs: VideoItem) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+nonisolated enum ResultSort: String, CaseIterable, Identifiable, Sendable {
+    case largestFirst = "Largest First"
+    case smallestFirst = "Smallest First"
+    case oldestFirst = "Oldest First"
+    case newestFirst = "Newest First"
+    case longestFirst = "Longest First"
+
+    var id: Self { self }
+
+    func sorted(_ items: [VideoItem]) -> [VideoItem] {
+        switch self {
+        case .largestFirst: items.sorted { $0.fileSize > $1.fileSize }
+        case .smallestFirst: items.sorted { $0.fileSize < $1.fileSize }
+        case .oldestFirst: items.sorted { ($0.creationDate ?? .distantPast) < ($1.creationDate ?? .distantPast) }
+        case .newestFirst: items.sorted { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) }
+        case .longestFirst: items.sorted { $0.duration > $1.duration }
+        }
+    }
+}
+
+/// A user album that videos can be added to.
+nonisolated struct AlbumInfo: Identifiable, Hashable, Sendable {
+    let id: String
+    let title: String
+    let assetCount: Int
+}
