@@ -182,6 +182,9 @@ private struct AlbumListView: View {
                 }
             } header: {
                 Text("Existing Albums")
+            } footer: {
+                // PhotoKit can't add to iCloud Shared Albums, so they're never listed.
+                Text("Shared albums aren't listed because apps can't add videos to them. To add videos to a shared album, use the Photos app.")
             }
         }
         .navigationTitle("Choose Album")
