@@ -11,20 +11,20 @@
     ],
   },
   "files": [
-    { "kind": "folder", "path": "Elvee-iOS", "target-membership": [ "Elvee-iOS" ] },
+    { "kind": "folder", "path": "BigVideos", "target-membership": [ "BigVideos" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
-        { "path": "<PRODUCTS>/Elvee-iOS.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
+        { "path": "<PRODUCTS>/BigVideos.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
       ],
     },
   ],
   "targets": [
     {
-      "name": "Elvee-iOS",
+      "name": "BigVideos",
       "id": "000000000000000100000000",
-      "product": "Products/Elvee-iOS.app",
+      "product": "Products/BigVideos.app",
       "product-type": "application",
       "build-phases": [
         "compile-sources",

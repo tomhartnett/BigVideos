@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ElveeApp: App {
+struct BigVideosApp: App {
     @State private var library = PhotoLibraryService()
 
     var body: some Scene {

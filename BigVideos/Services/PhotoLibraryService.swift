@@ -31,7 +31,7 @@ final class PhotoLibraryService {
         UIApplication.shared.open(url)
     }
 
-    /// Lets a user with limited access change which items Elvee can see.
+    /// Lets a user with limited access change which items the app can see.
     func presentLimitedLibraryPicker() {
         guard let root = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })

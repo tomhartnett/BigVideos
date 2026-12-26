@@ -8,8 +8,6 @@ Search by file size and date, see each video's size, name, date and albums, then
   <img src="docs/screenshot.png" alt="Two iPhone screens: Big Videos searching for videos 500 MB or larger, and adding 18 videos to the Big Videos album" width="600">
 </p>
 
-*Elvee is the project's code name, which is why the Xcode project and target are called Elvee.*
-
 ## Requirements
 
 - iOS 18.0 or later, on iPhone or iPad
@@ -17,11 +15,11 @@ Search by file size and date, see each video's size, name, date and albums, then
 
 ## Building
 
-1. Open `Elvee.xcodeproj` in Xcode.
-2. Choose the **Elvee-iOS** scheme and a simulator or device.
+1. Open `BigVideos.xcodeproj` in Xcode.
+2. Choose the **BigVideos** scheme and a simulator or device.
 3. Build and run.
 
-To run on a device, select the **Elvee-iOS** target, then under **Signing & Capabilities** choose your own team and, if needed, change the bundle identifier (`com.sleekible.BigVideos`).
+To run on a device, select the **BigVideos** target, then under **Signing & Capabilities** choose your own team and, if needed, change the bundle identifier (`com.sleekible.BigVideos`).
 
 ## Privacy
 
