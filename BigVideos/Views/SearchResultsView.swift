@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 struct SearchResultsView: View {
@@ -176,4 +177,25 @@ struct SearchResultsView: View {
         items.removeAll { ids.contains($0.id) }
         selection.subtract(ids)
     }
+}
+
+#Preview("Results") {
+    NavigationStack {
+        SearchResultsView(criteria: SearchCriteria(), items: VideoItem.samples)
+    }
+    .environment(PhotoLibraryService.preview())
+}
+
+#Preview("No Results") {
+    NavigationStack {
+        SearchResultsView(criteria: SearchCriteria(), items: [])
+    }
+    .environment(PhotoLibraryService.preview())
+}
+
+#Preview("No Results, Limited Access") {
+    NavigationStack {
+        SearchResultsView(criteria: SearchCriteria(), items: [])
+    }
+    .environment(PhotoLibraryService.preview(.limited))
 }

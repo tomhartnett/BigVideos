@@ -2,7 +2,8 @@ import Photos
 import SwiftUI
 
 struct AssetThumbnailView: View {
-    let asset: PHAsset
+    /// `nil` shows the placeholder, as for sample videos in previews.
+    let asset: PHAsset?
     var side: CGFloat = 64
 
     @Environment(\.displayScale) private var displayScale
@@ -22,10 +23,16 @@ struct AssetThumbnailView: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .task(id: asset.localIdentifier) {
+        .task(id: asset?.localIdentifier) {
+            guard let asset else { return }
             let pixels = side * displayScale
             image = await PhotoKit.thumbnail(for: asset, size: CGSize(width: pixels, height: pixels))
         }
         .accessibilityHidden(true)
     }
+}
+
+#Preview {
+    // Without a photo library asset, the thumbnail shows its placeholder.
+    AssetThumbnailView(asset: nil)
 }

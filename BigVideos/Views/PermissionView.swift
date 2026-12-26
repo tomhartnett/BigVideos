@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 struct PermissionView: View {
@@ -63,4 +64,19 @@ struct PermissionView: View {
             "Photo library access is restricted on this device, for example by Screen Time or a device management profile. Ask the person who manages this device to allow it."
         }
     }
+}
+
+#Preview("Request") {
+    PermissionView(kind: .request)
+        .environment(PhotoLibraryService.preview(.notDetermined))
+}
+
+#Preview("Denied") {
+    PermissionView(kind: .denied)
+        .environment(PhotoLibraryService.preview(.denied))
+}
+
+#Preview("Restricted") {
+    PermissionView(kind: .restricted)
+        .environment(PhotoLibraryService.preview(.restricted))
 }

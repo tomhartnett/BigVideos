@@ -10,6 +10,24 @@ final class PhotoLibraryService {
     private(set) var authorizationStatus: PHAuthorizationStatus =
         PHPhotoLibrary.authorizationStatus(for: .readWrite)
 
+    /// Set only for SwiftUI previews: sample albums and videos stand in for the
+    /// photo library, so previews never touch PhotoKit or ask for access.
+    private var sample: SampleLibrary?
+
+    init() {}
+
+    /// A library backed by sample data, for SwiftUI previews.
+    init(
+        sampleStatus: PHAuthorizationStatus,
+        albums: [AlbumInfo] = [],
+        lastAlbum: AlbumInfo? = nil,
+        videos: [VideoItem] = []
+    ) {
+        sample = SampleLibrary(albums: albums, videos: videos)
+        authorizationStatus = sampleStatus
+        self.lastAlbum = lastAlbum
+    }
+
     var hasAccess: Bool {
         authorizationStatus == .authorized || authorizationStatus == .limited
     }
@@ -19,10 +37,15 @@ final class PhotoLibraryService {
     // MARK: Authorization
 
     func refreshAuthorizationStatus() {
+        guard sample == nil else { return }
         authorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     }
 
     func requestAuthorization() async {
+        guard sample == nil else {
+            authorizationStatus = .authorized
+            return
+        }
         authorizationStatus = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
     }
 
@@ -59,6 +82,9 @@ final class PhotoLibraryService {
     ) async throws -> [VideoItem] {
         try ensureAccess()
         let cutoff = criteria.cutoffDate()
+        if let sample {
+            return try await sample.search(criteria, cutoff: cutoff, progress: progress)
+        }
 
         let task = Task.detached(priority: .userInitiated) {
             try PhotoKit.findVideos(
@@ -77,26 +103,41 @@ final class PhotoLibraryService {
     // MARK: Albums
 
     func fetchAlbums() -> [AlbumInfo] {
-        PhotoKit.userAlbums()
+        sample?.albums ?? PhotoKit.userAlbums()
     }
 
     func albumTitles(containing item: VideoItem) -> [String] {
-        PhotoKit.albumTitles(containing: item.asset)
+        if let sample { return sample.albumTitles(containing: item) }
+        guard let asset = item.asset else { return [] }
+        return PhotoKit.albumTitles(containing: asset)
     }
 
     /// Creates an album containing the videos and returns it.
     @discardableResult
     func createAlbum(named title: String, adding items: [VideoItem]) async throws -> AlbumInfo {
         try ensureAccess()
-        let id = try await PhotoKit.createAlbum(named: title, assetIDs: items.map(\.id))
-        let album = AlbumInfo(id: id, title: title.trimmingCharacters(in: .whitespacesAndNewlines), assetCount: items.count)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let album: AlbumInfo
+        if sample != nil {
+            guard !trimmed.isEmpty else { throw PhotoLibraryError.emptyAlbumName }
+            album = AlbumInfo(id: UUID().uuidString, title: trimmed, assetCount: 0)
+            sample?.albums.append(album)
+            sample?.add(items, toAlbumID: album.id)
+        } else {
+            let id = try await PhotoKit.createAlbum(named: title, assetIDs: items.map(\.id))
+            album = AlbumInfo(id: id, title: trimmed, assetCount: items.count)
+        }
         rememberLastAlbum(album)
         return album
     }
 
     func add(_ items: [VideoItem], to album: AlbumInfo) async throws {
         try ensureAccess()
-        try await PhotoKit.add(assetIDs: items.map(\.id), toAlbumID: album.id)
+        if sample != nil {
+            sample?.add(items, toAlbumID: album.id)
+        } else {
+            try await PhotoKit.add(assetIDs: items.map(\.id), toAlbumID: album.id)
+        }
         rememberLastAlbum(album)
     }
 
@@ -125,7 +166,8 @@ final class PhotoLibraryService {
     private func rememberLastAlbum(_ album: AlbumInfo) {
         lastAlbum = album
         albumAddCount += 1
-        if let data = try? JSONEncoder().encode(album) {
+        // Previews shouldn't change what the app remembers.
+        if sample == nil, let data = try? JSONEncoder().encode(album) {
             UserDefaults.standard.set(data, forKey: Self.lastAlbumKey)
         }
     }
@@ -136,12 +178,70 @@ final class PhotoLibraryService {
     /// videos go to Recently Deleted.
     func delete(_ items: [VideoItem]) async throws {
         try ensureAccess()
-        try await PhotoKit.delete(assetIDs: items.map(\.id))
+        if sample != nil {
+            sample?.delete(items)
+        } else {
+            try await PhotoKit.delete(assetIDs: items.map(\.id))
+        }
     }
 
     private func ensureAccess() throws {
         refreshAuthorizationStatus()
         guard hasAccess else { throw PhotoLibraryError.accessDenied }
+    }
+}
+
+/// Sample albums and videos that stand in for the photo library in SwiftUI
+/// previews. Searching, adding to albums and deleting all work on this data.
+private struct SampleLibrary {
+    var albums: [AlbumInfo]
+    var videos: [VideoItem]
+    /// The sample videos in each album, by album id.
+    var albumContents: [String: Set<String>] = [:]
+
+    func search(
+        _ criteria: SearchCriteria,
+        cutoff: Date?,
+        progress: @escaping @MainActor (Double) -> Void
+    ) async throws -> [VideoItem] {
+        // Step the progress bar so the search overlay shows in the preview.
+        for step in 1...10 {
+            try await Task.sleep(for: .milliseconds(60))
+            progress(Double(step) / 10)
+        }
+        let skipped = criteria.albumToSkip.map { albumContents[$0.id] ?? [] } ?? []
+        return videos.filter { video in
+            (criteria.includesSharedAlbums || !video.isInSharedAlbum)
+                && !skipped.contains(video.id)
+                && criteria.matches(size: video.fileSize)
+                && (cutoff.map { (video.creationDate ?? .distantPast) >= $0 } ?? true)
+        }
+    }
+
+    func albumTitles(containing item: VideoItem) -> [String] {
+        albums.filter { albumContents[$0.id]?.contains(item.id) == true }.map(\.title)
+    }
+
+    mutating func add(_ items: [VideoItem], toAlbumID albumID: String) {
+        let added = Set(items.map(\.id)).subtracting(albumContents[albumID] ?? [])
+        albumContents[albumID, default: []].formUnion(added)
+        changeCount(ofAlbumID: albumID, by: added.count)
+    }
+
+    mutating func delete(_ items: [VideoItem]) {
+        let ids = Set(items.map(\.id))
+        videos.removeAll { ids.contains($0.id) }
+        for (albumID, contents) in albumContents {
+            let removed = contents.intersection(ids)
+            albumContents[albumID] = contents.subtracting(removed)
+            changeCount(ofAlbumID: albumID, by: -removed.count)
+        }
+    }
+
+    private mutating func changeCount(ofAlbumID albumID: String, by change: Int) {
+        guard change != 0, let index = albums.firstIndex(where: { $0.id == albumID }) else { return }
+        let album = albums[index]
+        albums[index] = AlbumInfo(id: album.id, title: album.title, assetCount: max(album.assetCount + change, 0))
     }
 }
 

@@ -234,3 +234,32 @@ private struct NewAlbumView: View {
         .onAppear { isFocused = true }
     }
 }
+
+#Preview("Last Album") {
+    AlbumPickerView(items: Array(VideoItem.samples.prefix(3))) { _ in }
+        .environment(PhotoLibraryService.preview())
+}
+
+#Preview("No Last Album") {
+    AlbumPickerView(items: [VideoItem.samples[0]]) { _ in }
+        .environment(PhotoLibraryService.preview(lastAlbum: nil))
+}
+
+#Preview("No Albums") {
+    AlbumPickerView(items: [VideoItem.samples[0]]) { _ in }
+        .environment(PhotoLibraryService.preview(albums: [], lastAlbum: nil))
+}
+
+#Preview("Choose Album") {
+    @Previewable @State var selection = AlbumInfo.samples.first
+    NavigationStack {
+        AlbumListView(albums: AlbumInfo.samples, selection: $selection, videoCount: "3 Videos") { _ in }
+    }
+    .environment(PhotoLibraryService.preview())
+}
+
+#Preview("New Album") {
+    NavigationStack {
+        NewAlbumView(videoCount: "3 Videos") { _ in }
+    }
+}

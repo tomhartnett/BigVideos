@@ -153,3 +153,60 @@ struct SizeField: View {
         }
     }
 }
+
+#Preview("File Size") {
+    @Previewable @State var criteria = SearchCriteria()
+    NavigationStack {
+        SizeCriteriaView(criteria: $criteria)
+    }
+}
+
+#Preview("File Size, Invalid") {
+    @Previewable @State var criteria: SearchCriteria = {
+        var criteria = SearchCriteria()
+        criteria.minimumSize = 5
+        criteria.minimumUnit = .gigabytes
+        criteria.usesMaximumSize = true
+        criteria.maximumSize = 2
+        criteria.maximumUnit = .gigabytes
+        return criteria
+    }()
+    NavigationStack {
+        SizeCriteriaView(criteria: $criteria)
+    }
+}
+
+#Preview("Date") {
+    @Previewable @State var criteria = SearchCriteria()
+    NavigationStack {
+        DateCriteriaView(criteria: $criteria)
+    }
+}
+
+#Preview("Date, Custom") {
+    @Previewable @State var criteria: SearchCriteria = {
+        var criteria = SearchCriteria()
+        criteria.dateRange = .custom
+        criteria.customAmount = 2
+        criteria.customUnit = .years
+        return criteria
+    }()
+    NavigationStack {
+        DateCriteriaView(criteria: $criteria)
+    }
+}
+
+#Preview("Custom Date") {
+    @Previewable @State var criteria = SearchCriteria()
+    NavigationStack {
+        CustomDateView(criteria: $criteria)
+    }
+}
+
+#Preview("Size Field") {
+    @Previewable @State var size = 1.5
+    @Previewable @State var unit = SizeUnit.gigabytes
+    Form {
+        SizeField(label: "Minimum", size: $size, unit: $unit)
+    }
+}

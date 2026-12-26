@@ -56,3 +56,12 @@ struct VideoRowView: View {
         }
     }
 }
+
+#Preview {
+    List {
+        VideoRowView(item: VideoItem.samples[0])
+        // From a shared album: shows the tag and the info button.
+        VideoRowView(item: VideoItem.samples[2])
+        VideoRowView(item: VideoItem.samples[5])
+    }
+}

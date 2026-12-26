@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 /// A completed search, used to drive navigation to the results screen.
@@ -210,3 +211,20 @@ struct SearchCriteriaView: View {
     }
 }
 
+
+#Preview("Full Access") {
+    // Search runs on the sample videos and pushes the results screen.
+    @Previewable @State var path = NavigationPath()
+    NavigationStack(path: $path) {
+        SearchCriteriaView(path: $path)
+    }
+    .environment(PhotoLibraryService.preview())
+}
+
+#Preview("Limited Access") {
+    @Previewable @State var path = NavigationPath()
+    NavigationStack(path: $path) {
+        SearchCriteriaView(path: $path)
+    }
+    .environment(PhotoLibraryService.preview(.limited))
+}

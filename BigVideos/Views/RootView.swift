@@ -30,3 +30,14 @@ struct RootView: View {
         }
     }
 }
+
+#Preview("Full Access") {
+    RootView()
+        .environment(PhotoLibraryService.preview())
+}
+
+#Preview("First Launch") {
+    // Tapping Allow Photo Library Access grants access and shows the search screen.
+    RootView()
+        .environment(PhotoLibraryService.preview(.notDetermined))
+}

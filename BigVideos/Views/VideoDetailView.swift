@@ -88,8 +88,9 @@ struct VideoDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: item.id) {
             albumTitles = library.albumTitles(containing: item)
+            guard let asset = item.asset else { return }
             do {
-                let playerItem = try await PhotoKit.playerItem(for: item.asset)
+                let playerItem = try await PhotoKit.playerItem(for: asset)
                 player = AVPlayer(playerItem: playerItem)
                 await watchForPlaybackFailure(of: playerItem)
             } catch {
@@ -121,8 +122,8 @@ struct VideoDetailView: View {
     }
 
     private var aspectRatio: CGFloat {
-        guard item.asset.pixelHeight > 0 else { return 16 / 9 }
-        return min(max(CGFloat(item.asset.pixelWidth) / CGFloat(item.asset.pixelHeight), 9 / 16), 16 / 9)
+        guard item.pixelHeight > 0 else { return 16 / 9 }
+        return min(max(CGFloat(item.pixelWidth) / CGFloat(item.pixelHeight), 9 / 16), 16 / 9)
     }
 
     @ViewBuilder
@@ -135,6 +136,14 @@ struct VideoDetailView: View {
                 Label(playerError, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.white)
                     .padding()
+            }
+        } else if item.asset == nil {
+            // A sample video in a preview: there's nothing to play.
+            ZStack {
+                Color.black
+                Image(systemName: "film")
+                    .font(.largeTitle)
+                    .foregroundStyle(.white.opacity(0.6))
             }
         } else {
             ZStack {
@@ -173,4 +182,18 @@ struct VideoDetailView: View {
             errorMessage = PhotoLibraryError.message(for: error)
         }
     }
+}
+
+#Preview("Video") {
+    NavigationStack {
+        VideoDetailView(item: VideoItem.samples[0]) {}
+    }
+    .environment(PhotoLibraryService.preview())
+}
+
+#Preview("Shared Album Video") {
+    NavigationStack {
+        VideoDetailView(item: VideoItem.samples[2]) {}
+    }
+    .environment(PhotoLibraryService.preview())
 }
