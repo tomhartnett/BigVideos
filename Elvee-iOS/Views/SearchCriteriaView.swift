@@ -30,7 +30,7 @@ struct SearchCriteriaView: View {
         Form {
             if library.isLimited {
                 Section {
-                    Label("Big Video Search can only see the photos and videos you selected.", systemImage: "exclamationmark.triangle")
+                    Label("Big Videos can only see the photos and videos you selected.", systemImage: "exclamationmark.triangle")
                     Button("Select More Videos") { library.presentLimitedLibraryPicker() }
                     Button("Allow Full Access in Settings") { library.openSettings() }
                 } footer: {
@@ -59,20 +59,29 @@ struct SearchCriteriaView: View {
             }
 
             Section {
-                Picker(selection: $criteria.excludedAlbum) {
-                    Text("No Album").tag(AlbumInfo?.none)
-                    ForEach(albums) { album in
-                        // Plain text: the row shows the selected option's view as
-                        // its value, and a LabeledContent there crowds the label.
-                        Text(album.title)
-                            .tag(Optional(album))
-                    }
-                } label: {
-                    Label("Skip Videos In", systemImage: "rectangle.stack.badge.minus")
+                Toggle(isOn: $criteria.skipsAlbum.animation()) {
+                    Label("Skip Videos Already in an Album", systemImage: "rectangle.stack.badge.minus")
                 }
-                .pickerStyle(.navigationLink)
+                if criteria.skipsAlbum {
+                    Picker("Album", selection: $criteria.excludedAlbum) {
+                        if criteria.excludedAlbum == nil {
+                            Text("Choose an Album").tag(AlbumInfo?.none)
+                        }
+                        ForEach(albums) { album in
+                            // Plain text: the row shows the selected option's view as
+                            // its value, and a LabeledContent there crowds the label.
+                            Text(album.title)
+                                .tag(Optional(album))
+                        }
+                    }
+                    .pickerStyle(.navigationLink)
+                }
             } footer: {
-                Text("Leaves out videos already in this album. It switches to the album you last added videos to, so repeat searches only show new videos.")
+                if criteria.skipsAlbum, criteria.excludedAlbum == nil {
+                    Text("Choose the album whose videos to leave out.")
+                } else {
+                    Text("Leaves out videos already in an album. After you add videos to an album, this turns on and switches to that album, so repeat searches only show new videos.")
+                }
             }
 
             Section {
@@ -104,8 +113,14 @@ struct SearchCriteriaView: View {
                     .padding(.top, 4)
             }
         }
-        .navigationTitle("Big Video Search")
+        .navigationTitle("Big Videos")
         .onAppear(perform: reloadAlbums)
+        .onChange(of: criteria.skipsAlbum) { _, isOn in
+            // Turning skipping on without an album: start with the last-used one.
+            if isOn, criteria.excludedAlbum == nil {
+                criteria.excludedAlbum = library.resolveLastAlbum(in: albums)
+            }
+        }
         .onChange(of: criteria) { _, newValue in newValue.save() }
         .overlay {
             if isSearching { progressOverlay }
@@ -167,6 +182,7 @@ struct SearchCriteriaView: View {
             handledAlbumAddCount = library.albumAddCount
             if let lastAlbum = library.resolveLastAlbum(in: albums) {
                 criteria.excludedAlbum = lastAlbum
+                criteria.skipsAlbum = true
                 return
             }
         }

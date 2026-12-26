@@ -153,7 +153,7 @@ nonisolated enum PhotoLibraryError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .accessDenied:
-            "Big Video Search doesn't have permission to access your photo library. You can allow access in Settings."
+            "Big Videos doesn't have permission to access your photo library. You can allow access in Settings."
         case .albumNotFound:
             "That album could not be found. It may have been deleted."
         case .emptyAlbumName:
@@ -196,7 +196,7 @@ nonisolated enum PhotoKit {
         cutoff: Date?,
         progress: (Double) -> Void
     ) throws -> [VideoItem] {
-        let excludedIDs = try criteria.excludedAlbum.map { try assetIDs(inAlbumWithID: $0.id) } ?? []
+        let excludedIDs = try criteria.albumToSkip.map { try assetIDs(inAlbumWithID: $0.id) } ?? []
 
         let options = PHFetchOptions()
         options.includeAssetSourceTypes = criteria.includesSharedAlbums

@@ -153,7 +153,7 @@ private struct AlbumListView: View {
             Section {
                 if albums.isEmpty {
                     Text(library.isLimited
-                         ? "With limited access, Big Video Search can only see albums it created."
+                         ? "With limited access, Big Videos can only see albums it created."
                          : "You don't have any albums yet.")
                         .foregroundStyle(.secondary)
                 } else if filteredAlbums.isEmpty {
@@ -195,7 +195,7 @@ private struct NewAlbumView: View {
     let videoCount: String
     let onCreate: (String) -> Void
 
-    @State private var name = "Large Videos"
+    @State private var name = "Big Videos"
     @FocusState private var isFocused: Bool
 
     private var canCreate: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }

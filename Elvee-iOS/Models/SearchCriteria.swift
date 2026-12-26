@@ -57,8 +57,14 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
     var customAmount: Int = 6
     var customUnit: DateUnit = .months
 
-    /// Videos already in this album are left out of the results.
+    /// Whether to leave out videos already in `excludedAlbum`.
+    var skipsAlbum = false
+    /// The album to skip. Kept while `skipsAlbum` is off, so turning it back on
+    /// restores the choice. Use `albumToSkip` for what a search actually skips.
     var excludedAlbum: AlbumInfo?
+
+    /// The album whose videos a search leaves out, or `nil` to skip nothing.
+    var albumToSkip: AlbumInfo? { skipsAlbum ? excludedAlbum : nil }
 
     /// Include videos from shared albums owned by other people. They can't be
     /// added to albums or deleted, so they're off by default.
@@ -127,8 +133,8 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
         if includesSharedAlbums {
             text += ", including shared albums"
         }
-        if let excludedAlbum {
-            text += ", not in \u{201C}\(excludedAlbum.title)\u{201D}"
+        if let albumToSkip {
+            text += ", not in \u{201C}\(albumToSkip.title)\u{201D}"
         }
         return text
     }
@@ -178,6 +184,8 @@ extension SearchCriteria {
         customAmount = value(.customAmount, defaults.customAmount)
         customUnit = value(.customUnit, defaults.customUnit)
         excludedAlbum = (try? container.decodeIfPresent(AlbumInfo.self, forKey: .excludedAlbum)) ?? nil
+        // Settings saved before the switch existed skipped whenever an album was set.
+        skipsAlbum = value(.skipsAlbum, excludedAlbum != nil)
         includesSharedAlbums = value(.includesSharedAlbums, defaults.includesSharedAlbums)
     }
 }
