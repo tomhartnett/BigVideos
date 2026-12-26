@@ -58,14 +58,11 @@ final class PhotoLibraryService {
         progress: @escaping @MainActor (Double) -> Void
     ) async throws -> [VideoItem] {
         try ensureAccess()
-        let minimumBytes = criteria.minimumBytes
-        let comparison = criteria.dateComparison
         let cutoff = criteria.cutoffDate()
 
         let task = Task.detached(priority: .userInitiated) {
             try PhotoKit.findVideos(
-                minimumBytes: minimumBytes,
-                comparison: comparison,
+                matching: criteria,
                 cutoff: cutoff,
                 progress: { value in Task { @MainActor in progress(value) } }
             )
@@ -120,7 +117,7 @@ nonisolated enum PhotoLibraryError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .accessDenied:
-            "Elvee doesn't have permission to access your photo library. You can allow access in Settings."
+            "Big Video Search doesn't have permission to access your photo library. You can allow access in Settings."
         case .albumNotFound:
             "That album could not be found. It may have been deleted."
         case .emptyAlbumName:
@@ -157,20 +154,17 @@ nonisolated enum PhotoLibraryError: LocalizedError {
 /// background queues, so these must not inherit main-actor isolation.
 nonisolated enum PhotoKit {
     static func findVideos(
-        minimumBytes: Int64,
-        comparison: DateComparison,
+        matching criteria: SearchCriteria,
         cutoff: Date?,
         progress: (Double) -> Void
     ) throws -> [VideoItem] {
+        let excludedIDs = try criteria.excludedAlbum.map { try assetIDs(inAlbumWithID: $0.id) } ?? []
+
         let options = PHFetchOptions()
         options.includeAssetSourceTypes = [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         if let cutoff {
-            switch comparison {
-            case .olderThan: options.predicate = NSPredicate(format: "creationDate < %@", cutoff as NSDate)
-            case .newerThan: options.predicate = NSPredicate(format: "creationDate >= %@", cutoff as NSDate)
-            case .anyDate: break
-            }
+            options.predicate = NSPredicate(format: "creationDate >= %@", cutoff as NSDate)
         }
 
         let assets = PHAsset.fetchAssets(with: .video, options: options)
@@ -181,9 +175,12 @@ nonisolated enum PhotoKit {
         for index in 0..<total {
             try Task.checkCancellation()
             let asset = assets.object(at: index)
-            let (size, filename) = sizeAndFilename(of: asset)
-            if size >= minimumBytes {
-                results.append(VideoItem(asset: asset, fileSize: size, filename: filename))
+            // Check the album first: reading file sizes is the slow part.
+            if !excludedIDs.contains(asset.localIdentifier) {
+                let (size, filename) = sizeAndFilename(of: asset)
+                if criteria.matches(size: size) {
+                    results.append(VideoItem(asset: asset, fileSize: size, filename: filename))
+                }
             }
             let percent = (index + 1) * 100 / total
             if percent != lastReported {
@@ -192,6 +189,18 @@ nonisolated enum PhotoKit {
             }
         }
         return results
+    }
+
+    /// The local identifiers of every asset in an album.
+    static func assetIDs(inAlbumWithID albumID: String) throws -> Set<String> {
+        guard let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumID], options: nil).firstObject else {
+            throw PhotoLibraryError.albumNotFound
+        }
+        var ids = Set<String>()
+        PHAsset.fetchAssets(in: album, options: nil).enumerateObjects { asset, _, _ in
+            ids.insert(asset.localIdentifier)
+        }
+        return ids
     }
 
     /// Total bytes used by an asset's resources and its original filename.

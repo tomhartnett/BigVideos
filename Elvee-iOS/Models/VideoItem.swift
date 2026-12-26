@@ -47,8 +47,13 @@ nonisolated enum ResultSort: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// A user album that videos can be added to.
-nonisolated struct AlbumInfo: Identifiable, Hashable, Sendable {
+nonisolated struct AlbumInfo: Identifiable, Hashable, Codable, Sendable {
     let id: String
     let title: String
     let assetCount: Int
+
+    // Identity is the album itself, so a selection survives a refresh that
+    // changes the album's video count.
+    static func == (lhs: AlbumInfo, rhs: AlbumInfo) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }

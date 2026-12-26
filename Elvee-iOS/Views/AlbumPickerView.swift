@@ -37,7 +37,7 @@ struct AlbumPickerView: View {
                         ProgressView()
                     } else if albums.isEmpty {
                         Text(library.isLimited
-                             ? "With limited access, Elvee can only see albums it created."
+                             ? "With limited access, Big Video Search can only see albums it created."
                              : "You don't have any albums yet.")
                             .foregroundStyle(.secondary)
                     } else {

@@ -1,5 +1,6 @@
 import Photos
 import AVKit
+import Combine
 import SwiftUI
 
 struct VideoDetailView: View {
@@ -73,7 +74,9 @@ struct VideoDetailView: View {
         .task(id: item.id) {
             albumTitles = library.albumTitles(containing: item)
             do {
-                player = AVPlayer(playerItem: try await PhotoKit.playerItem(for: item.asset))
+                let playerItem = try await PhotoKit.playerItem(for: item.asset)
+                player = AVPlayer(playerItem: playerItem)
+                await watchForPlaybackFailure(of: playerItem)
             } catch {
                 playerError = PhotoLibraryError.message(for: error)
             }
@@ -122,6 +125,23 @@ struct VideoDetailView: View {
             ZStack {
                 Color.black
                 ProgressView().tint(.white)
+            }
+        }
+    }
+
+    /// Photos can hand back a player item it can't decode, such as ProRes on
+    /// some devices. Swap the black player for an explanation when that happens.
+    private func watchForPlaybackFailure(of playerItem: AVPlayerItem) async {
+        for await status in playerItem.publisher(for: \.status).values {
+            switch status {
+            case .failed:
+                player = nil
+                playerError = "This video can't be played on this device. It may use a format the device can't decode."
+                return
+            case .readyToPlay:
+                return
+            default:
+                continue
             }
         }
     }

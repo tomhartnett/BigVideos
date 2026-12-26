@@ -13,20 +13,19 @@ struct SearchOutcome: Identifiable, Hashable {
 struct SearchCriteriaView: View {
     @Environment(PhotoLibraryService.self) private var library
 
-    @State private var criteria = SearchCriteria()
+    @State private var criteria = SearchCriteria.loadSaved()
     @State private var isSearching = false
     @State private var progress = 0.0
     @State private var searchTask: Task<Void, Never>?
     @State private var outcome: SearchOutcome?
     @State private var errorMessage: String?
-
-    private let sizePresets: [(Double, SizeUnit)] = [(500, .megabytes), (1, .gigabytes), (5, .gigabytes), (10, .gigabytes)]
+    @State private var albums: [AlbumInfo] = []
 
     var body: some View {
         Form {
             if library.isLimited {
                 Section {
-                    Label("Elvee can only see the photos and videos you selected.", systemImage: "exclamationmark.triangle")
+                    Label("Big Video Search can only see the photos and videos you selected.", systemImage: "exclamationmark.triangle")
                     Button("Select More Videos") { library.presentLimitedLibraryPicker() }
                     Button("Allow Full Access in Settings") { library.openSettings() }
                 } footer: {
@@ -35,54 +34,34 @@ struct SearchCriteriaView: View {
             }
 
             Section {
-                HStack {
-                    TextField("Size", value: $criteria.minimumSize, format: .number)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.trailing)
-                        .frame(maxWidth: .infinity)
-                    Picker("Unit", selection: $criteria.sizeUnit) {
-                        ForEach(SizeUnit.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 120)
+                NavigationLink {
+                    SizeCriteriaView(criteria: $criteria)
+                } label: {
+                    criteriaRow("File Size", value: criteria.sizeSummary, systemImage: "externaldrive",
+                                isInvalid: criteria.validationMessage != nil)
                 }
-                HStack {
-                    ForEach(sizePresets, id: \.0) { amount, unit in
-                        let selected = criteria.minimumSize == amount && criteria.sizeUnit == unit
-                        Button("\(amount.formatted()) \(unit.rawValue)") {
-                            criteria.minimumSize = amount
-                            criteria.sizeUnit = unit
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(selected ? .accentColor : .secondary)
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity)
-                    }
+                NavigationLink {
+                    DateCriteriaView(criteria: $criteria)
+                } label: {
+                    criteriaRow("Date", value: criteria.dateSummary, systemImage: "calendar")
                 }
+                Picker(selection: $criteria.excludedAlbum) {
+                    Text("No Album").tag(AlbumInfo?.none)
+                    ForEach(albums) { album in
+                        LabeledContent(album.title, value: album.assetCount.formatted())
+                            .tag(Optional(album))
+                    }
+                } label: {
+                    Label("Skip Videos In", systemImage: "rectangle.stack.badge.minus")
+                }
+                .pickerStyle(.navigationLink)
             } header: {
-                Text("Minimum File Size")
+                Text("Search For")
             } footer: {
-                Text("Find videos at least this large.")
-            }
-
-            Section("Date") {
-                Picker("Created", selection: $criteria.dateComparison) {
-                    ForEach(DateComparison.allCases) { Text($0.rawValue).tag($0) }
-                }
-                if criteria.dateComparison != .anyDate {
-                    Stepper(value: $criteria.dateAmount, in: 1...999) {
-                        LabeledContent("Amount", value: criteria.dateAmount.formatted())
-                    }
-                    Picker("Unit", selection: $criteria.dateUnit) {
-                        ForEach(DateUnit.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    if let cutoff = criteria.cutoffDate() {
-                        LabeledContent(
-                            criteria.dateComparison == .olderThan ? "Created before" : "Created on or after",
-                            value: cutoff.formatted(date: .abbreviated, time: .omitted)
-                        )
-                        .foregroundStyle(.secondary)
-                    }
+                if let message = criteria.validationMessage {
+                    Text(message).foregroundStyle(.red)
+                } else {
+                    Text("Skip Videos In leaves out videos already in that album, such as one you've been adding results to.")
                 }
             }
 
@@ -93,7 +72,7 @@ struct SearchCriteriaView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .disabled(criteria.minimumSize < 0 || isSearching)
+                .disabled(criteria.validationMessage != nil || isSearching)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
             } footer: {
@@ -102,8 +81,9 @@ struct SearchCriteriaView: View {
                     .padding(.top, 4)
             }
         }
-        .navigationTitle("Elvee")
-        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle("Big Video Search")
+        .onAppear(perform: reloadAlbums)
+        .onChange(of: criteria) { _, newValue in newValue.save() }
         .overlay {
             if isSearching { progressOverlay }
         }
@@ -120,6 +100,19 @@ struct SearchCriteriaView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    private func criteriaRow(_ title: String, value: String, systemImage: String, isInvalid: Bool = false) -> some View {
+        LabeledContent {
+            HStack(spacing: 4) {
+                if isInvalid {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+                Text(value)
+            }
+        } label: {
+            Label(title, systemImage: systemImage)
         }
     }
 
@@ -141,6 +134,16 @@ struct SearchCriteriaView: View {
         }
     }
 
+    /// Reloads albums, which may have changed since the last search, for example
+    /// by adding results to a new album.
+    private func reloadAlbums() {
+        albums = library.fetchAlbums()
+        if let excluded = criteria.excludedAlbum {
+            // Pick up a renamed album, or clear the choice if it was deleted.
+            criteria.excludedAlbum = albums.first { $0.id == excluded.id }
+        }
+    }
+
     private func startSearch() {
         let criteria = criteria
         progress = 0
@@ -158,3 +161,4 @@ struct SearchCriteriaView: View {
         }
     }
 }
+

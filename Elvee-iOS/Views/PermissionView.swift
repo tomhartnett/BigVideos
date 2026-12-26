@@ -47,9 +47,9 @@ struct PermissionView: View {
     private var message: String {
         switch kind {
         case .request:
-            "Elvee searches your photo library for videos by size and date, so you can review them, gather them into an album, or delete them to free up space. Your videos never leave your device."
+            "Big Video Search searches your photo library for videos by size and date, so you can review them, gather them into an album, or delete them to free up space. Your videos never leave your device."
         case .denied:
-            "Elvee needs access to your photo library to find large videos. Open Settings, tap Photos, and choose Full Access."
+            "Big Video Search needs access to your photo library to find large videos. Open Settings, tap Photos, and choose Full Access."
         case .restricted:
             "Photo library access is restricted on this device, for example by Screen Time or a device management profile. Ask the person who manages this device to allow it."
         }

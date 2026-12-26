@@ -29,7 +29,7 @@ struct SearchResultsView: View {
                 ContentUnavailableView(
                     "No Matching Videos",
                     systemImage: "video.slash",
-                    description: Text("\(criteria.summary).\(library.isLimited ? " Elvee only has access to the videos you selected." : "")")
+                    description: Text("\(criteria.summary).\(library.isLimited ? " Big Video Search only has access to the videos you selected." : "")")
                 )
             } else {
                 list
