@@ -103,6 +103,8 @@ struct SearchCriteriaView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
+                // Without this, VoiceOver reads the icon too ("Search, Search").
+                .accessibilityLabel("Search")
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(criteria.validationMessage != nil || isSearching)

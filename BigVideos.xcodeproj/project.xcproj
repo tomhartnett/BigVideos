@@ -13,12 +13,14 @@
   "files": [
     { "kind": "folder", "path": "BigVideos", "target-membership": [ "BigVideos" ] },
     { "kind": "folder", "path": "BigVideosTests", "target-membership": [ "BigVideosTests" ] },
+    { "kind": "folder", "path": "BigVideosUITests", "target-membership": [ "BigVideosUITests" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/BigVideos.app", "id": "000000000000000000000120", "type": "wrapper.application", "index": false },
         { "path": "<PRODUCTS>/BigVideosTests.xctest", "id": "000000000000000000000121", "type": "wrapper.cfbundle", "index": false },
+        { "path": "<PRODUCTS>/BigVideosUITests.xctest", "id": "000000000000000000000122", "type": "wrapper.cfbundle", "index": false },
       ],
     },
   ],
@@ -63,8 +65,7 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
       },
-    },
-    {
+    }, {
       "name": "BigVideosTests",
       "id": "000000000000000200000000",
       "product": "Products/BigVideosTests.xctest",
@@ -97,6 +98,38 @@
         "SWIFT_VERSION": "5.0",
         "TARGETED_DEVICE_FAMILY": "1,2",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/BigVideos.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BigVideos",
+      },
+    }, {
+      "name": "BigVideosUITests",
+      "id": "000000000000000300000000",
+      "product": "Products/BigVideosUITests.xctest",
+      "product-type": "bundle.ui-testing",
+      "test-host-target": "BigVideos",
+      "dependencies": [
+        "BigVideos",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "build-settings": {
+        "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.sleekible.BigVideosUITests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SDKROOT": "iphoneos",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "NO",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+        "TEST_TARGET_NAME": "BigVideos",
       },
     },
   ],

@@ -196,6 +196,10 @@ extension SearchCriteria {
         guard let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
     }
+
+    static func removeSaved(from defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: defaultsKey)
+    }
 }
 
 extension SearchCriteria {
