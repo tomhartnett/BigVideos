@@ -116,11 +116,8 @@ struct SearchCriteriaView: View {
         }
         .navigationTitle("Big Videos")
         .onAppear(perform: reloadAlbums)
-        .onChange(of: criteria.skipsAlbum) { _, isOn in
-            // Turning skipping on without an album: start with the last-used one.
-            if isOn, criteria.excludedAlbum == nil {
-                criteria.excludedAlbum = library.resolveLastAlbum(in: albums)
-            }
+        .onChange(of: criteria.skipsAlbum) {
+            criteria.skippingTurnedOn(lastAlbum: library.resolveLastAlbum(in: albums))
         }
         .onChange(of: criteria) { _, newValue in newValue.save() }
         .overlay {
@@ -177,20 +174,12 @@ struct SearchCriteriaView: View {
     /// by adding results to a new album.
     private func reloadAlbums() {
         albums = library.fetchAlbums()
+        var justAddedTo: AlbumInfo?
         if library.albumAddCount != handledAlbumAddCount {
-            // Videos were just added to an album: skip that album from now on,
-            // until the user chooses otherwise.
             handledAlbumAddCount = library.albumAddCount
-            if let lastAlbum = library.resolveLastAlbum(in: albums) {
-                criteria.excludedAlbum = lastAlbum
-                criteria.skipsAlbum = true
-                return
-            }
+            justAddedTo = library.lastAlbum
         }
-        if let excluded = criteria.excludedAlbum {
-            // Pick up a renamed album, or clear the choice if it was deleted.
-            criteria.excludedAlbum = albums.first { $0.id == excluded.id }
-        }
+        criteria.refreshAlbumToSkip(albums: albums, justAddedTo: justAddedTo)
     }
 
     private func startSearch() {

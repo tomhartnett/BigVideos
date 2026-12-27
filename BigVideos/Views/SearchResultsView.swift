@@ -20,11 +20,9 @@ struct SearchResultsView: View {
         let items: [VideoItem]
     }
 
-    private var sortedItems: [VideoItem] { sort.sorted(items) }
-    private var selectedItems: [VideoItem] { sortedItems.filter { selection.contains($0.id) } }
-    /// Videos that can be added to albums or deleted (not from shared albums).
-    private var changeableItems: [VideoItem] { sortedItems.filter { !$0.isInSharedAlbum } }
-    private var allChangeableSelected: Bool { !changeableItems.isEmpty && selection.count == changeableItems.count }
+    private var results: VideoResults { VideoResults(items: items, sort: sort) }
+    private var selectedItems: [VideoItem] { results.selected(selection) }
+    private var changeableItems: [VideoItem] { results.changeable }
     private var isSelecting: Bool { editMode.isEditing }
 
     var body: some View {
@@ -78,29 +76,17 @@ struct SearchResultsView: View {
     private var list: some View {
         List(selection: $selection) {
             Section {
-                ForEach(sortedItems) { item in
+                ForEach(results.sorted) { item in
                     NavigationLink(value: item) {
                         VideoRowView(item: item)
                     }
                     .selectionDisabled(item.isInSharedAlbum)
                 }
             } header: {
-                Text(summary)
+                Text(results.summary(selection: selection, isSelecting: isSelecting))
                     .textCase(nil)
             }
         }
-    }
-
-    private var summary: String {
-        let total = ByteCountFormatter.string(fromByteCount: items.reduce(0) { $0 + $1.fileSize }, countStyle: .file)
-        let count = items.count == 1 ? "1 video" : "\(items.count) videos"
-        if isSelecting, !selection.isEmpty {
-            let selectedTotal = ByteCountFormatter.string(
-                fromByteCount: selectedItems.reduce(0) { $0 + $1.fileSize }, countStyle: .file)
-            return "\(selection.count) of \(count) selected · \(selectedTotal)"
-        }
-        let shared = items.count - changeableItems.count
-        return shared > 0 ? "\(count) · \(total) · \(shared) in shared albums" : "\(count) · \(total)"
     }
 
     @ToolbarContentBuilder
@@ -126,12 +112,8 @@ struct SearchResultsView: View {
 
             ToolbarItemGroup(placement: .bottomBar) {
                 if isSelecting {
-                    Button(allChangeableSelected ? "Deselect All" : "Select All") {
-                        if allChangeableSelected {
-                            selection.removeAll()
-                        } else {
-                            selection = Set(changeableItems.map(\.id))
-                        }
+                    Button(results.allChangeableSelected(selection) ? "Deselect All" : "Select All") {
+                        selection = results.toggledSelectAll(selection)
                     }
                     .disabled(changeableItems.isEmpty)
                     Spacer()

@@ -95,6 +95,40 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
         size >= minimumBytes && size <= (maximumBytes ?? .max)
     }
 
+    /// The checks that don't need a video's file size, which is slow to read.
+    /// A search keeps a video if this is true and then `matches(size:)` is too.
+    /// `cutoff` is `cutoffDate()`, worked out once per search.
+    func admits(creationDate: Date?, isInSharedAlbum: Bool, isInSkippedAlbum: Bool, cutoff: Date?) -> Bool {
+        if isInSharedAlbum, !includesSharedAlbums { return false }
+        if isInSkippedAlbum { return false }
+        if let cutoff {
+            guard let creationDate, creationDate >= cutoff else { return false }
+        }
+        return true
+    }
+
+    // MARK: Following the album videos were added to
+
+    /// Updates the album to skip after the albums are reloaded. If videos were
+    /// just added to an album, skip it from now on, so repeat searches only show
+    /// new videos. Otherwise pick up a renamed album, or clear the choice if the
+    /// album was deleted.
+    mutating func refreshAlbumToSkip(albums: [AlbumInfo], justAddedTo: AlbumInfo?) {
+        if let justAddedTo, let album = albums.first(where: { $0.id == justAddedTo.id }) {
+            excludedAlbum = album
+            skipsAlbum = true
+        } else if let excluded = excludedAlbum {
+            excludedAlbum = albums.first { $0.id == excluded.id }
+        }
+    }
+
+    /// Skipping was turned on: with no album chosen yet, start with the last-used one.
+    mutating func skippingTurnedOn(lastAlbum: AlbumInfo?) {
+        if skipsAlbum, excludedAlbum == nil {
+            excludedAlbum = lastAlbum
+        }
+    }
+
     /// Videos must be created on or after this date. `nil` when no date filter applies.
     func cutoffDate(relativeTo now: Date = .now, calendar: Calendar = .current) -> Date? {
         switch dateRange {

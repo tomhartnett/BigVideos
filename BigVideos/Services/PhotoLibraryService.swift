@@ -10,22 +10,36 @@ final class PhotoLibraryService {
     private(set) var authorizationStatus: PHAuthorizationStatus =
         PHPhotoLibrary.authorizationStatus(for: .readWrite)
 
-    /// Set only for SwiftUI previews: sample albums and videos stand in for the
-    /// photo library, so previews never touch PhotoKit or ask for access.
+    /// Set only for SwiftUI previews and tests: sample albums and videos stand in
+    /// for the photo library, so they never touch PhotoKit or ask for access.
     private var sample: SampleLibrary?
 
-    init() {}
+    /// Where the last-used album is saved. `nil` saves nothing, as in previews.
+    private let defaults: UserDefaults?
 
-    /// A library backed by sample data, for SwiftUI previews.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        lastAlbum = Self.loadLastAlbum(from: defaults)
+    }
+
+    /// A library backed by sample data, for SwiftUI previews and tests.
+    /// - Parameters:
+    ///   - lastAlbum: The last-used album. When `nil`, it's loaded from `defaults`.
+    ///   - defaults: Where to save the last-used album, or `nil` to save nothing.
+    ///   - searchStepDelay: How long each tenth of a sample search takes, so
+    ///     previews show the progress overlay. Tests pass `.zero`.
     init(
         sampleStatus: PHAuthorizationStatus,
         albums: [AlbumInfo] = [],
         lastAlbum: AlbumInfo? = nil,
-        videos: [VideoItem] = []
+        videos: [VideoItem] = [],
+        defaults: UserDefaults? = nil,
+        searchStepDelay: Duration = .milliseconds(60)
     ) {
-        sample = SampleLibrary(albums: albums, videos: videos)
+        sample = SampleLibrary(albums: albums, videos: videos, stepDelay: searchStepDelay)
         authorizationStatus = sampleStatus
-        self.lastAlbum = lastAlbum
+        self.defaults = defaults
+        self.lastAlbum = lastAlbum ?? defaults.flatMap { Self.loadLastAlbum(from: $0) }
     }
 
     var hasAccess: Bool {
@@ -147,10 +161,12 @@ final class PhotoLibraryService {
 
     /// The album videos were most recently added to, saved between launches.
     /// May refer to an album that has since been deleted; see `resolveLastAlbum(in:)`.
-    private(set) var lastAlbum: AlbumInfo? = {
-        guard let data = UserDefaults.standard.data(forKey: lastAlbumKey) else { return nil }
+    private(set) var lastAlbum: AlbumInfo?
+
+    private static func loadLastAlbum(from defaults: UserDefaults) -> AlbumInfo? {
+        guard let data = defaults.data(forKey: lastAlbumKey) else { return nil }
         return try? JSONDecoder().decode(AlbumInfo.self, from: data)
-    }()
+    }
 
     /// The last-used album as it is now (current title and count), or `nil`
     /// if it no longer exists.
@@ -166,9 +182,8 @@ final class PhotoLibraryService {
     private func rememberLastAlbum(_ album: AlbumInfo) {
         lastAlbum = album
         albumAddCount += 1
-        // Previews shouldn't change what the app remembers.
-        if sample == nil, let data = try? JSONEncoder().encode(album) {
-            UserDefaults.standard.set(data, forKey: Self.lastAlbumKey)
+        if let defaults, let data = try? JSONEncoder().encode(album) {
+            defaults.set(data, forKey: Self.lastAlbumKey)
         }
     }
 
@@ -196,6 +211,7 @@ final class PhotoLibraryService {
 private struct SampleLibrary {
     var albums: [AlbumInfo]
     var videos: [VideoItem]
+    var stepDelay: Duration
     /// The sample videos in each album, by album id.
     var albumContents: [String: Set<String>] = [:]
 
@@ -206,15 +222,17 @@ private struct SampleLibrary {
     ) async throws -> [VideoItem] {
         // Step the progress bar so the search overlay shows in the preview.
         for step in 1...10 {
-            try await Task.sleep(for: .milliseconds(60))
+            try await Task.sleep(for: stepDelay)
             progress(Double(step) / 10)
         }
         let skipped = criteria.albumToSkip.map { albumContents[$0.id] ?? [] } ?? []
         return videos.filter { video in
-            (criteria.includesSharedAlbums || !video.isInSharedAlbum)
-                && !skipped.contains(video.id)
-                && criteria.matches(size: video.fileSize)
-                && (cutoff.map { (video.creationDate ?? .distantPast) >= $0 } ?? true)
+            criteria.admits(
+                creationDate: video.creationDate,
+                isInSharedAlbum: video.isInSharedAlbum,
+                isInSkippedAlbum: skipped.contains(video.id),
+                cutoff: cutoff
+            ) && criteria.matches(size: video.fileSize)
         }
     }
 
@@ -315,8 +333,15 @@ nonisolated enum PhotoKit {
         for index in 0..<total {
             try Task.checkCancellation()
             let asset = assets.object(at: index)
-            // Check the album first: reading file sizes is the slow part.
-            if !excludedIDs.contains(asset.localIdentifier) {
+            // The fetch options already narrow by date and source; `admits` is the
+            // full rule. Check it first: reading file sizes is the slow part.
+            let admitted = criteria.admits(
+                creationDate: asset.creationDate,
+                isInSharedAlbum: asset.sourceType.contains(.typeCloudShared),
+                isInSkippedAlbum: excludedIDs.contains(asset.localIdentifier),
+                cutoff: cutoff
+            )
+            if admitted {
                 let (size, filename) = sizeAndFilename(of: asset)
                 if criteria.matches(size: size) {
                     results.append(VideoItem(asset: asset, fileSize: size, filename: filename))
