@@ -16,31 +16,31 @@ nonisolated enum SizeUnit: String, CaseIterable, Identifiable, Codable, Sendable
     }
 }
 
-/// How recently a video must have been created.
+/// When a video must have been created.
 nonisolated enum DateRange: String, CaseIterable, Identifiable, Codable, Sendable {
     case anyDate = "Any Date"
     case lastThreeMonths = "Last 3 Months"
     case lastYear = "Last Year"
-    case custom = "Custom"
+    case year = "By Year"
 
     var id: Self { self }
 }
 
-nonisolated enum DateUnit: String, CaseIterable, Identifiable, Codable, Sendable {
-    case days = "Days"
-    case weeks = "Weeks"
-    case months = "Months"
-    case years = "Years"
+/// The creation dates a search keeps: on or after `earliest` and before
+/// `latest`. A `nil` bound doesn't limit the search on that side.
+nonisolated struct DateBounds: Equatable, Sendable {
+    var earliest: Date?
+    var latest: Date?
 
-    var id: Self { self }
+    static let unbounded = DateBounds()
 
-    var calendarComponent: Calendar.Component {
-        switch self {
-        case .days: .day
-        case .weeks: .weekOfYear
-        case .months: .month
-        case .years: .year
-        }
+    func contains(_ date: Date?) -> Bool {
+        if earliest == nil, latest == nil { return true }
+        // A video with no creation date can't be shown to fall within the bounds.
+        guard let date else { return false }
+        if let earliest, date < earliest { return false }
+        if let latest, date >= latest { return false }
+        return true
     }
 }
 
@@ -53,9 +53,27 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
     var maximumUnit: SizeUnit = .gigabytes
 
     var dateRange: DateRange = .anyDate
-    /// Used when `dateRange` is `.custom`: "the last `customAmount` `customUnit`".
-    var customAmount: Int = 6
-    var customUnit: DateUnit = .months
+    /// Used when `dateRange` is `.year`: the calendar year to search.
+    var year = Self.currentYear
+
+    /// The years the dates fall in, newest first, each listed once.
+    static func years(of dates: some Sequence<Date>, timeZone: TimeZone = .current) -> [Int] {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = timeZone
+        return Set(dates.map { gregorian.component(.year, from: $0) }).sorted(by: >)
+    }
+
+    /// By Year is on and the years have loaded: if the chosen year has no videos, start with the newest that does.
+    mutating func yearTurnedOn(yearsWithVideos: [Int]) {
+        if !yearsWithVideos.contains(year), let newest = yearsWithVideos.max() {
+            year = newest
+        }
+    }
+
+    /// Years are always Gregorian, whatever calendar the device uses.
+    static var currentYear: Int {
+        Calendar(identifier: .gregorian).component(.year, from: .now)
+    }
 
     /// Whether to leave out videos already in `excludedAlbum`.
     var skipsAlbum = false
@@ -97,14 +115,11 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
 
     /// The checks that don't need a video's file size, which is slow to read.
     /// A search keeps a video if this is true and then `matches(size:)` is too.
-    /// `cutoff` is `cutoffDate()`, worked out once per search.
-    func admits(creationDate: Date?, isInSharedAlbum: Bool, isInSkippedAlbum: Bool, cutoff: Date?) -> Bool {
+    /// `dates` is `dateBounds()`, worked out once per search.
+    func admits(creationDate: Date?, isInSharedAlbum: Bool, isInSkippedAlbum: Bool, dates: DateBounds) -> Bool {
         if isInSharedAlbum, !includesSharedAlbums { return false }
         if isInSkippedAlbum { return false }
-        if let cutoff {
-            guard let creationDate, creationDate >= cutoff else { return false }
-        }
-        return true
+        return dates.contains(creationDate)
     }
 
     // MARK: Following the album videos were added to
@@ -129,13 +144,22 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
         }
     }
 
-    /// Videos must be created on or after this date. `nil` when no date filter applies.
-    func cutoffDate(relativeTo now: Date = .now, calendar: Calendar = .current) -> Date? {
+    /// The creation dates to keep.
+    func dateBounds(relativeTo now: Date = .now, calendar: Calendar = .current) -> DateBounds {
         switch dateRange {
-        case .anyDate: nil
-        case .lastThreeMonths: calendar.date(byAdding: .month, value: -3, to: now)
-        case .lastYear: calendar.date(byAdding: .year, value: -1, to: now)
-        case .custom: calendar.date(byAdding: customUnit.calendarComponent, value: -customAmount, to: now)
+        case .anyDate:
+            return .unbounded
+        case .lastThreeMonths:
+            return DateBounds(earliest: calendar.date(byAdding: .month, value: -3, to: now))
+        case .lastYear:
+            return DateBounds(earliest: calendar.date(byAdding: .year, value: -1, to: now))
+        case .year:
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = calendar.timeZone
+            return DateBounds(
+                earliest: gregorian.date(from: DateComponents(year: year, month: 1, day: 1)),
+                latest: gregorian.date(from: DateComponents(year: year + 1, month: 1, day: 1))
+            )
         }
     }
 
@@ -147,22 +171,25 @@ nonisolated struct SearchCriteria: Equatable, Codable, Sendable {
             : "\(minimum) or larger"
     }
 
-    /// For example "Any Date", "Last Year" or "Last 6 Months".
+    /// For example "Any Date", "Last Year" or "2024".
     var dateSummary: String {
-        dateRange == .custom ? customSummary : dateRange.rawValue
+        dateRange == .year ? String(year) : dateRange.rawValue
     }
 
-    /// The custom range, for example "Last 6 Months" or "Last Week".
-    var customSummary: String {
-        customAmount == 1
-            ? "Last \(customUnit.rawValue.dropLast())"
-            : "Last \(customAmount) \(customUnit.rawValue)"
+    /// How the summary describes the dates, for example "from the last year"
+    /// or "from 2024". `nil` for any date.
+    private var dateClause: String? {
+        switch dateRange {
+        case .anyDate: nil
+        case .lastThreeMonths, .lastYear: "from the \(dateRange.rawValue.lowercased())"
+        case .year: "from \(year)"
+        }
     }
 
     var summary: String {
         var text = "Videos \(sizeSummary)"
-        if dateRange != .anyDate {
-            text += ", from the \(dateSummary.lowercased())"
+        if let dateClause {
+            text += ", \(dateClause)"
         }
         if includesSharedAlbums {
             text += ", including shared albums"
@@ -219,8 +246,7 @@ extension SearchCriteria {
         maximumSize = value(.maximumSize, defaults.maximumSize)
         maximumUnit = value(.maximumUnit, defaults.maximumUnit)
         dateRange = value(.dateRange, defaults.dateRange)
-        customAmount = value(.customAmount, defaults.customAmount)
-        customUnit = value(.customUnit, defaults.customUnit)
+        year = value(.year, defaults.year)
         excludedAlbum = (try? container.decodeIfPresent(AlbumInfo.self, forKey: .excludedAlbum)) ?? nil
         // Settings saved before the switch existed skipped whenever an album was set.
         skipsAlbum = value(.skipsAlbum, excludedAlbum != nil)

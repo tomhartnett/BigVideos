@@ -99,15 +99,15 @@ final class PhotoLibraryService {
         progress: @escaping @MainActor (Double) -> Void
     ) async throws -> [VideoItem] {
         try ensureAccess()
-        let cutoff = criteria.cutoffDate()
+        let dates = criteria.dateBounds()
         if let sample {
-            return try await sample.search(criteria, cutoff: cutoff, progress: progress)
+            return try await sample.search(criteria, dates: dates, progress: progress)
         }
 
         let task = Task.detached(priority: .userInitiated) {
             try PhotoKit.findVideos(
                 matching: criteria,
-                cutoff: cutoff,
+                dates: dates,
                 progress: { value in Task { @MainActor in progress(value) } }
             )
         }
@@ -116,6 +116,18 @@ final class PhotoLibraryService {
         } onCancel: {
             task.cancel()
         }
+    }
+
+    /// The years that have videos of any size, newest first. Reads every video's
+    /// date but not its size, so it's much faster than a search.
+    func videoYears(includingSharedAlbums: Bool) async -> [Int] {
+        if let sample {
+            let videos = sample.videos.filter { includingSharedAlbums || !$0.isInSharedAlbum }
+            return SearchCriteria.years(of: videos.compactMap(\.creationDate))
+        }
+        return await Task.detached(priority: .userInitiated) {
+            PhotoKit.videoYears(includingSharedAlbums: includingSharedAlbums)
+        }.value
     }
 
     // MARK: Albums
@@ -221,7 +233,7 @@ private struct SampleLibrary {
 
     func search(
         _ criteria: SearchCriteria,
-        cutoff: Date?,
+        dates: DateBounds,
         progress: @escaping @MainActor (Double) -> Void
     ) async throws -> [VideoItem] {
         // Step the progress bar so the search overlay shows in the preview.
@@ -235,7 +247,7 @@ private struct SampleLibrary {
                 creationDate: video.creationDate,
                 isInSharedAlbum: video.isInSharedAlbum,
                 isInSkippedAlbum: skipped.contains(video.id),
-                cutoff: cutoff
+                dates: dates
             ) && criteria.matches(size: video.fileSize)
         }
     }
@@ -315,18 +327,24 @@ nonisolated enum PhotoLibraryError: LocalizedError {
 nonisolated enum PhotoKit {
     static func findVideos(
         matching criteria: SearchCriteria,
-        cutoff: Date?,
+        dates: DateBounds,
         progress: (Double) -> Void
     ) throws -> [VideoItem] {
         let excludedIDs = try criteria.albumToSkip.map { try assetIDs(inAlbumWithID: $0.id) } ?? []
 
         let options = PHFetchOptions()
-        options.includeAssetSourceTypes = criteria.includesSharedAlbums
-            ? [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
-            : [.typeUserLibrary, .typeiTunesSynced]
+        options.includeAssetSourceTypes = sourceTypes(includingSharedAlbums: criteria.includesSharedAlbums)
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        if let cutoff {
-            options.predicate = NSPredicate(format: "creationDate >= %@", cutoff as NSDate)
+        // Narrows the fetch; `admits` below is the full rule.
+        var datePredicates: [NSPredicate] = []
+        if let earliest = dates.earliest {
+            datePredicates.append(NSPredicate(format: "creationDate >= %@", earliest as NSDate))
+        }
+        if let latest = dates.latest {
+            datePredicates.append(NSPredicate(format: "creationDate < %@", latest as NSDate))
+        }
+        if !datePredicates.isEmpty {
+            options.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: datePredicates)
         }
 
         let assets = PHAsset.fetchAssets(with: .video, options: options)
@@ -343,7 +361,7 @@ nonisolated enum PhotoKit {
                 creationDate: asset.creationDate,
                 isInSharedAlbum: asset.sourceType.contains(.typeCloudShared),
                 isInSkippedAlbum: excludedIDs.contains(asset.localIdentifier),
-                cutoff: cutoff
+                dates: dates
             )
             if admitted {
                 let (size, filename) = sizeAndFilename(of: asset)
@@ -358,6 +376,23 @@ nonisolated enum PhotoKit {
             }
         }
         return results
+    }
+
+    private static func sourceTypes(includingSharedAlbums: Bool) -> PHAssetSourceType {
+        includingSharedAlbums
+            ? [.typeUserLibrary, .typeCloudShared, .typeiTunesSynced]
+            : [.typeUserLibrary, .typeiTunesSynced]
+    }
+
+    /// The years that have videos, newest first.
+    static func videoYears(includingSharedAlbums: Bool) -> [Int] {
+        let options = PHFetchOptions()
+        options.includeAssetSourceTypes = sourceTypes(includingSharedAlbums: includingSharedAlbums)
+        var dates: [Date] = []
+        PHAsset.fetchAssets(with: .video, options: options).enumerateObjects { asset, _, _ in
+            if let date = asset.creationDate { dates.append(date) }
+        }
+        return SearchCriteria.years(of: dates)
     }
 
     /// The local identifiers of every asset in an album.

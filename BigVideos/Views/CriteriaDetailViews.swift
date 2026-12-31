@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 /// Edits the minimum and optional maximum file size.
@@ -46,16 +47,20 @@ struct SizeCriteriaView: View {
     }
 }
 
-/// Chooses how recently videos must have been created.
+/// Chooses when videos must have been created: a preset, or a calendar year.
 struct DateCriteriaView: View {
     @Binding var criteria: SearchCriteria
+    @Environment(PhotoLibraryService.self) private var library
+
+    /// The years that have videos, or `nil` until they're loaded.
+    @State private var yearsWithVideos: [Int]?
 
     var body: some View {
         Form {
             Section {
-                ForEach([DateRange.anyDate, .lastThreeMonths, .lastYear]) { range in
+                ForEach(DateRange.allCases) { range in
                     Button {
-                        criteria.dateRange = range
+                        withAnimation { choose(range) }
                     } label: {
                         HStack {
                             Text(range.rawValue)
@@ -69,65 +74,63 @@ struct DateCriteriaView: View {
                     }
                     .tint(.primary)
                 }
-
-                NavigationLink {
-                    CustomDateView(criteria: $criteria)
-                } label: {
-                    HStack {
-                        Text(DateRange.custom.rawValue)
-                        Spacer()
-                        if criteria.dateRange == .custom {
-                            Text(criteria.customSummary)
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "checkmark")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.tint)
+                if criteria.dateRange == .year, let yearsWithVideos {
+                    if yearsWithVideos.isEmpty {
+                        Text(library.isLimited
+                            ? "None of the items you\u{2019}ve allowed Big Videos to see are videos."
+                            : "No videos found in your library.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Picker("Year", selection: $criteria.year) {
+                            ForEach(yearsWithVideos, id: \.self) { year in
+                                // A String, so the year has no thousands separator.
+                                Text(String(year)).tag(year)
+                            }
                         }
+                        .pickerStyle(.wheel)
                     }
                 }
             } header: {
                 Text("Created In")
             } footer: {
-                cutoffFooter(for: criteria)
+                footer
             }
         }
         .navigationTitle("Date")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-/// Sets the custom range, for example "the last 6 months".
-struct CustomDateView: View {
-    @Binding var criteria: SearchCriteria
-
-    var body: some View {
-        Form {
-            Section {
-                Stepper(value: $criteria.customAmount, in: 1...999) {
-                    LabeledContent("Amount", value: criteria.customAmount.formatted())
-                }
-                Picker("Unit", selection: $criteria.customUnit) {
-                    ForEach(DateUnit.allCases) { Text($0.rawValue).tag($0) }
-                }
-            } header: {
-                Text(criteria.customSummary)
-            } footer: {
-                cutoffFooter(for: criteria)
-            }
+        .task {
+            yearsWithVideos = await library.videoYears(includingSharedAlbums: criteria.includesSharedAlbums)
+            moveToYearWithVideos()
         }
-        .navigationTitle("Custom")
-        .navigationBarTitleDisplayMode(.inline)
-        // Opening this screen is how the user chooses Custom.
-        .onAppear { criteria.dateRange = .custom }
     }
-}
 
-@ViewBuilder
-private func cutoffFooter(for criteria: SearchCriteria) -> some View {
-    if let cutoff = criteria.cutoffDate() {
-        Text("Finds videos created on or after \(cutoff.formatted(date: .long, time: .omitted)).")
-    } else {
-        Text("Finds videos from any date.")
+    private func choose(_ range: DateRange) {
+        criteria.dateRange = range
+        moveToYearWithVideos()
+    }
+
+    /// The wheel lists only years with videos, so a chosen year that has none,
+    /// for example because they were deleted, moves to the newest that does.
+    private func moveToYearWithVideos() {
+        guard criteria.dateRange == .year, let yearsWithVideos else { return }
+        criteria.yearTurnedOn(yearsWithVideos: yearsWithVideos)
+    }
+
+    /// What the chosen dates find.
+    private var footer: Text {
+        if criteria.dateRange == .year, yearsWithVideos?.isEmpty == true {
+            // The message in place of the wheel says it all.
+            Text(verbatim: "")
+        } else if criteria.dateRange == .year {
+            // With limited access, a missing year may still have videos the app can't see.
+            library.isLimited
+                ? Text("Finds videos created in \(String(criteria.year)). Only years with videos you\u{2019}ve allowed Big Videos to see are shown.")
+                : Text("Finds videos created in \(String(criteria.year)). Only years with videos are shown.")
+        } else if let earliest = criteria.dateBounds().earliest {
+            Text("Finds videos created on or after \(earliest.formatted(date: .long, time: .omitted)).")
+        } else {
+            Text("Finds videos from any date.")
+        }
     }
 }
 
@@ -181,26 +184,43 @@ struct SizeField: View {
     NavigationStack {
         DateCriteriaView(criteria: $criteria)
     }
+    .environment(PhotoLibraryService.preview())
 }
 
-#Preview("Date, Custom") {
+#Preview("Date, By Year") {
     @Previewable @State var criteria: SearchCriteria = {
         var criteria = SearchCriteria()
-        criteria.dateRange = .custom
-        criteria.customAmount = 2
-        criteria.customUnit = .years
+        criteria.dateRange = .year
         return criteria
     }()
     NavigationStack {
         DateCriteriaView(criteria: $criteria)
     }
+    .environment(PhotoLibraryService.preview())
 }
 
-#Preview("Custom Date") {
-    @Previewable @State var criteria = SearchCriteria()
+#Preview("Date, By Year, Limited Access") {
+    @Previewable @State var criteria: SearchCriteria = {
+        var criteria = SearchCriteria()
+        criteria.dateRange = .year
+        return criteria
+    }()
     NavigationStack {
-        CustomDateView(criteria: $criteria)
+        DateCriteriaView(criteria: $criteria)
     }
+    .environment(PhotoLibraryService.preview(.limited))
+}
+
+#Preview("Date, By Year, No Videos") {
+    @Previewable @State var criteria: SearchCriteria = {
+        var criteria = SearchCriteria()
+        criteria.dateRange = .year
+        return criteria
+    }()
+    NavigationStack {
+        DateCriteriaView(criteria: $criteria)
+    }
+    .environment(PhotoLibraryService.preview(videos: []))
 }
 
 #Preview("Size Field") {

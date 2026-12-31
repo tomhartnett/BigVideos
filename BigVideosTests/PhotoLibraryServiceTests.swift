@@ -61,6 +61,15 @@ final class PhotoLibraryServiceTests {
         #expect(try await search(makeLibrary(), criteria) == ["recent"])
     }
 
+    @Test func videoYearsFollowTheSharedAlbumsOption() async {
+        let sharedOld = testVideo("sharedOld", gigabytes: 1, daysAgo: 3000, isInSharedAlbum: true)
+        let library = PhotoLibraryService(sampleStatus: .authorized, videos: [recent, old, small, sharedOld])
+        let own = SearchCriteria.years(of: [recent, old].compactMap(\.creationDate))
+        let sharedYears = SearchCriteria.years(of: [sharedOld].compactMap(\.creationDate))
+        #expect(await library.videoYears(includingSharedAlbums: false) == own)
+        #expect(await library.videoYears(includingSharedAlbums: true) == own + sharedYears)
+    }
+
     @Test func maximumSizeLeavesOutLargerVideos() async throws {
         var criteria = SearchCriteria()
         criteria.usesMaximumSize = true

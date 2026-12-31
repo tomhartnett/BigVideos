@@ -31,9 +31,8 @@ final class SavedSettingsTests {
         criteria.minimumUnit = .megabytes
         criteria.usesMaximumSize = true
         criteria.maximumSize = 8
-        criteria.dateRange = .custom
-        criteria.customAmount = 2
-        criteria.customUnit = .years
+        criteria.dateRange = .year
+        criteria.year = 2019
         criteria.skipsAlbum = true
         criteria.excludedAlbum = AlbumInfo(id: "big", title: "Big Videos", assetCount: 3)
         criteria.includesSharedAlbums = true
@@ -68,6 +67,14 @@ final class SavedSettingsTests {
     @Test func oldDateSettingsAreIgnored() {
         // Before the date presets, the date filter was "older than" or "newer than".
         store(#"{"minimumSize": 2, "dateComparison": "Older Than", "dateAmount": 1, "dateUnit": "Years"}"#)
+        let loaded = SearchCriteria.loadSaved(from: defaults)
+        #expect(loaded.minimumSize == 2)
+        #expect(loaded.dateRange == .anyDate)
+    }
+
+    @Test func oldCustomDatesBecomeAnyDate() {
+        // Before By Year, there was a Custom range such as "the last 2 years".
+        store(#"{"minimumSize": 2, "dateRange": "Custom", "customAmount": 2, "customUnit": "Years"}"#)
         let loaded = SearchCriteria.loadSaved(from: defaults)
         #expect(loaded.minimumSize == 2)
         #expect(loaded.dateRange == .anyDate)

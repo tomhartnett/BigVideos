@@ -10,15 +10,20 @@ import Photos
 ///   the default search settings.
 /// - `-UITestAccess <value>`: the photo access to start with: `authorized`
 ///   (the default), `limited`, `notDetermined`, `denied` or `restricted`.
+/// - `-UITestNoVideos`: leave the sample library without any videos.
 enum UITestLaunch {
     static let sampleLibraryArgument = "-UITestSampleLibrary"
     static let accessArgument = "-UITestAccess"
+    static let noVideosArgument = "-UITestNoVideos"
 
     static func sampleLibrary(arguments: [String]) -> PhotoLibraryService? {
         guard arguments.contains(sampleLibraryArgument) else { return nil }
         // Each test starts from the default search settings.
         SearchCriteria.removeSaved()
-        return PhotoLibraryService.preview(access(in: arguments))
+        return PhotoLibraryService.preview(
+            access(in: arguments),
+            videos: arguments.contains(noVideosArgument) ? [] : VideoItem.samples
+        )
     }
 
     private static func access(in arguments: [String]) -> PHAuthorizationStatus {

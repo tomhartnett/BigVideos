@@ -19,9 +19,9 @@ final class BigVideosUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch(access: String = "authorized") {
+    private func launch(access: String = "authorized", arguments: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-UITestSampleLibrary", "-UITestAccess", access]
+        app.launchArguments = ["-UITestSampleLibrary", "-UITestAccess", access] + arguments
         app.launch()
     }
 
@@ -51,6 +51,59 @@ final class BigVideosUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Date, Last Year"].waitForExistence(timeout: 5))
         search()
         XCTAssertTrue(text("3 videos · 10.2 GB").exists)
+    }
+
+    func testSearchingByYear() {
+        launch()
+        button(startingWith: "Date").tap()
+        app.buttons["By Year"].tap()
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        // Beach Day.mp4 is 700 days old: the oldest sample video that isn't in a
+        // shared album, and never from the same year as the 10-day-old IMG_5012.MOV.
+        let calendar = Calendar(identifier: .gregorian)
+        let beachDay = calendar.date(byAdding: .day, value: -700, to: .now)!
+        let year = String(calendar.component(.year, from: beachDay))
+        wheel.adjust(toPickerWheelValue: year)
+        XCTAssertTrue(text("Finds videos created in \(year). Only years with videos are shown.").waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        goBack()
+        XCTAssertTrue(app.buttons["Date, \(year)"].waitForExistence(timeout: 5))
+        search()
+        XCTAssertTrue(text("Beach Day.mp4").exists)
+        XCTAssertFalse(text("IMG_5012.MOV").exists)
+    }
+
+    func testSavedYearWithNoVideosMovesToOneThatHasThem() {
+        launch(arguments: savedYear(1999))
+        app.buttons["Date, 1999"].tap()
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        // The newest sample video is 10 days old.
+        let calendar = Calendar(identifier: .gregorian)
+        let newest = calendar.date(byAdding: .day, value: -10, to: .now)!
+        let year = String(calendar.component(.year, from: newest))
+        XCTAssertEqual(wheel.value as? String, year)
+        goBack()
+        XCTAssertTrue(app.buttons["Date, \(year)"].waitForExistence(timeout: 5))
+    }
+
+    func testByYearWithNoVideos() {
+        launch(arguments: ["-UITestNoVideos"])
+        button(startingWith: "Date").tap()
+        app.buttons["By Year"].tap()
+        XCTAssertTrue(text("No videos found in your library.").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.pickerWheels.firstMatch.exists)
+    }
+
+    func testByYearWithNoVideosAllowed() {
+        launch(access: "limited", arguments: ["-UITestNoVideos"])
+        button(startingWith: "Date").tap()
+        app.buttons["By Year"].tap()
+        XCTAssertTrue(text("None of the items you\u{2019}ve allowed Big Videos to see are videos.").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.pickerWheels.firstMatch.exists)
     }
 
     // MARK: Albums
@@ -166,7 +219,28 @@ final class BigVideosUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Allow Full Access in Settings"].exists)
     }
 
+    func testLimitedAccessExplainsMissingYears() {
+        launch(access: "limited")
+        button(startingWith: "Date").tap()
+        app.buttons["By Year"].tap()
+        let explanation = app.staticTexts.matching(NSPredicate(
+            format: "label ENDSWITH %@", "Only years with videos you\u{2019}ve allowed Big Videos to see are shown."
+        )).firstMatch
+        XCTAssertTrue(explanation.waitForExistence(timeout: 5))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     // MARK: Helpers
+
+    /// Launch arguments that stand in for saved settings with By Year chosen.
+    /// Settings are saved as JSON data, which launch arguments write in hex.
+    private func savedYear(_ year: Int) -> [String] {
+        let json = #"{"dateRange": "By Year", "year": \#(year)}"#
+        let hex = json.utf8.map { String(format: "%02x", $0) }.joined()
+        return ["-searchCriteria", "<\(hex)>"]
+    }
 
     private func text(_ label: String) -> XCUIElement {
         app.staticTexts[label].firstMatch

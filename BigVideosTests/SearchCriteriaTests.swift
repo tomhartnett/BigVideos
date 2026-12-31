@@ -103,44 +103,85 @@ struct SearchCriteriaTests {
     private static let now = date("2026-06-15T12:00:00Z")
 
     @Test(arguments: [
-        (DateRange.lastThreeMonths, 6, DateUnit.months, "2026-03-15T12:00:00Z"),
-        (.lastYear, 6, .months, "2025-06-15T12:00:00Z"),
-        (.custom, 10, .days, "2026-06-05T12:00:00Z"),
-        (.custom, 2, .weeks, "2026-06-01T12:00:00Z"),
-        (.custom, 6, .months, "2025-12-15T12:00:00Z"),
-        (.custom, 2, .years, "2024-06-15T12:00:00Z"),
+        (DateRange.lastThreeMonths, "2026-03-15T12:00:00Z"),
+        (.lastYear, "2025-06-15T12:00:00Z"),
     ])
-    func cutoffDates(range: DateRange, amount: Int, unit: DateUnit, expected: String) {
+    func recentRangesHaveNoEnd(range: DateRange, earliest: String) {
         var criteria = SearchCriteria()
         criteria.dateRange = range
-        criteria.customAmount = amount
-        criteria.customUnit = unit
-        #expect(criteria.cutoffDate(relativeTo: Self.now, calendar: Self.calendar) == Self.date(expected))
+        let bounds = criteria.dateBounds(relativeTo: Self.now, calendar: Self.calendar)
+        #expect(bounds == DateBounds(earliest: Self.date(earliest)))
     }
 
-    @Test func anyDateHasNoCutoff() {
-        #expect(SearchCriteria().cutoffDate(relativeTo: Self.now, calendar: Self.calendar) == nil)
+    @Test func anyDateIsUnbounded() {
+        #expect(SearchCriteria().dateBounds(relativeTo: Self.now, calendar: Self.calendar) == .unbounded)
+    }
+
+    @Test func yearCoversJanuaryFirstThroughDecemberThirtyFirst() {
+        var criteria = SearchCriteria()
+        criteria.dateRange = .year
+        criteria.year = 2024
+        let bounds = criteria.dateBounds(relativeTo: Self.now, calendar: Self.calendar)
+        #expect(!bounds.contains(Self.date("2023-12-31T23:59:59Z")))
+        #expect(bounds.contains(Self.date("2024-01-01T00:00:00Z")))
+        #expect(bounds.contains(Self.date("2024-12-31T23:59:59Z")))
+        #expect(!bounds.contains(Self.date("2025-01-01T00:00:00Z")))
+        #expect(!bounds.contains(nil))
+    }
+
+    @Test func yearIsGregorianInTheDevicesTimeZone() {
+        var criteria = SearchCriteria()
+        criteria.dateRange = .year
+        criteria.year = 2024
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = TimeZone(secondsFromGMT: -5 * 3600)!
+        #expect(criteria.dateBounds(relativeTo: Self.now, calendar: buddhist) == DateBounds(
+            earliest: Self.date("2024-01-01T05:00:00Z"),
+            latest: Self.date("2025-01-01T05:00:00Z")
+        ))
+    }
+
+    @Test func yearsAreListedOnceNewestFirst() {
+        let dates = ["2024-05-01T00:00:00Z", "2016-01-01T00:00:00Z", "2024-01-01T00:00:00Z", "0001-06-01T00:00:00Z"].map { Self.date($0) }
+        #expect(SearchCriteria.years(of: dates, timeZone: .gmt) == [2024, 2016, 1])
+    }
+
+    @Test func yearsUseTheTimeZone() {
+        let newYear = Self.date("2024-01-01T02:00:00Z")
+        #expect(SearchCriteria.years(of: [newYear], timeZone: TimeZone(secondsFromGMT: -5 * 3600)!) == [2023])
+    }
+
+    @Test(arguments: [
+        ([2024, 2016], 2024),
+        ([2024, 2019], 2019),
+        ([], 2019),
+    ])
+    func yearWithNoVideosMovesToTheNewestThatHasThem(yearsWithVideos: [Int], expected: Int) {
+        var criteria = SearchCriteria()
+        criteria.year = 2019
+        criteria.yearTurnedOn(yearsWithVideos: yearsWithVideos)
+        #expect(criteria.year == expected)
     }
 
     // MARK: The rule a search applies before reading sizes
 
     @Test func sharedAlbumVideosNeedTheOption() {
         var criteria = SearchCriteria()
-        #expect(!criteria.admits(creationDate: Self.now, isInSharedAlbum: true, isInSkippedAlbum: false, cutoff: nil))
+        #expect(!criteria.admits(creationDate: Self.now, isInSharedAlbum: true, isInSkippedAlbum: false, dates: .unbounded))
         criteria.includesSharedAlbums = true
-        #expect(criteria.admits(creationDate: Self.now, isInSharedAlbum: true, isInSkippedAlbum: false, cutoff: nil))
+        #expect(criteria.admits(creationDate: Self.now, isInSharedAlbum: true, isInSkippedAlbum: false, dates: .unbounded))
     }
 
     @Test func videosInTheSkippedAlbumAreLeftOut() {
         let criteria = SearchCriteria()
-        #expect(!criteria.admits(creationDate: Self.now, isInSharedAlbum: false, isInSkippedAlbum: true, cutoff: nil))
+        #expect(!criteria.admits(creationDate: Self.now, isInSharedAlbum: false, isInSkippedAlbum: true, dates: .unbounded))
     }
 
-    @Test func cutoffKeepsVideosCreatedOnOrAfterIt() {
+    @Test func earliestDateKeepsVideosCreatedOnOrAfterIt() {
         let criteria = SearchCriteria()
         let cutoff = Self.now
         func admits(_ date: Date?) -> Bool {
-            criteria.admits(creationDate: date, isInSharedAlbum: false, isInSkippedAlbum: false, cutoff: cutoff)
+            criteria.admits(creationDate: date, isInSharedAlbum: false, isInSkippedAlbum: false, dates: DateBounds(earliest: cutoff))
         }
         #expect(admits(cutoff))
         #expect(admits(cutoff.addingTimeInterval(60)))
@@ -149,9 +190,9 @@ struct SearchCriteriaTests {
         #expect(!admits(nil))
     }
 
-    @Test func withoutCutoffVideosWithNoDateAreKept() {
+    @Test func withoutBoundsVideosWithNoDateAreKept() {
         let criteria = SearchCriteria()
-        #expect(criteria.admits(creationDate: nil, isInSharedAlbum: false, isInSkippedAlbum: false, cutoff: nil))
+        #expect(criteria.admits(creationDate: nil, isInSharedAlbum: false, isInSkippedAlbum: false, dates: .unbounded))
     }
 
     // MARK: Summaries
@@ -167,19 +208,17 @@ struct SearchCriteriaTests {
     }
 
     @Test(arguments: [
-        (DateRange.anyDate, 6, DateUnit.months, "Any Date"),
-        (.lastThreeMonths, 6, .months, "Last 3 Months"),
-        (.lastYear, 6, .months, "Last Year"),
-        (.custom, 6, .months, "Last 6 Months"),
-        (.custom, 1, .weeks, "Last Week"),
-        (.custom, 1, .days, "Last Day"),
+        (DateRange.anyDate, "Any Date", "Videos 1 GB or larger"),
+        (.lastThreeMonths, "Last 3 Months", "Videos 1 GB or larger, from the last 3 months"),
+        (.lastYear, "Last Year", "Videos 1 GB or larger, from the last year"),
+        (.year, "2024", "Videos 1 GB or larger, from 2024"),
     ])
-    func dateSummaries(range: DateRange, amount: Int, unit: DateUnit, expected: String) {
+    func dateSummaries(range: DateRange, dateSummary: String, summary: String) {
         var criteria = SearchCriteria()
         criteria.dateRange = range
-        criteria.customAmount = amount
-        criteria.customUnit = unit
-        #expect(criteria.dateSummary == expected)
+        criteria.year = 2024
+        #expect(criteria.dateSummary == dateSummary)
+        #expect(criteria.summary == summary)
     }
 
     @Test func summaryListsEveryActiveOption() {
