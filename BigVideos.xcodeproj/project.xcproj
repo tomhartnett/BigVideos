@@ -14,6 +14,7 @@
     { "kind": "folder", "path": "BigVideos", "target-membership": [ "BigVideos" ] },
     { "kind": "folder", "path": "BigVideosTests", "target-membership": [ "BigVideosTests" ] },
     { "kind": "folder", "path": "BigVideosUITests", "target-membership": [ "BigVideosUITests" ] },
+    { "path": "<SDK>/System/Library/Frameworks/PhotosUI.framework", "target-membership": [ "BigVideos/frameworks" ] },
     {
       "kind": "group",
       "name": "Products",

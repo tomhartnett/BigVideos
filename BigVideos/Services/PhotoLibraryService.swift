@@ -69,6 +69,10 @@ final class PhotoLibraryService {
     }
 
     /// Lets a user with limited access change which items the app can see.
+    ///
+    /// The picker's method is an Objective-C category in PhotosUI, which importing
+    /// alone doesn't link: the linker sees no symbols used and drops the framework,
+    /// and the call crashes. Link Binary With Libraries includes it explicitly.
     func presentLimitedLibraryPicker() {
         guard let root = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
